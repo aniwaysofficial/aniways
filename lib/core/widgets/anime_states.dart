@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'package:aniways/core/network/network_utils.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/providers/anime_lists.dart';
 
@@ -199,11 +200,39 @@ class AnimeTileSkeleton extends StatelessWidget {
 // ═════════════════════════════════════════════════════════════════════════
 
 /// Inline "couldn't load" card with a Retry button.
-class ErrorCard extends StatelessWidget {
+/// Automatically retries once when internet connectivity is restored.
+class ErrorCard extends StatefulWidget {
   const ErrorCard({super.key, required this.message, required this.onRetry});
 
   final String message;
   final VoidCallback onRetry;
+
+  @override
+  State<ErrorCard> createState() => _ErrorCardState();
+}
+
+class _ErrorCardState extends State<ErrorCard> {
+  late bool _wasOnline = NetworkUtils().isOnlineNotifier.value;
+
+  @override
+  void initState() {
+    super.initState();
+    NetworkUtils().isOnlineNotifier.addListener(_onConnectivityChanged);
+  }
+
+  @override
+  void dispose() {
+    NetworkUtils().isOnlineNotifier.removeListener(_onConnectivityChanged);
+    super.dispose();
+  }
+
+  void _onConnectivityChanged() {
+    final isOnline = NetworkUtils().isOnlineNotifier.value;
+    if (!_wasOnline && isOnline && mounted) {
+      widget.onRetry();
+    }
+    _wasOnline = isOnline;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -222,7 +251,7 @@ class ErrorCard extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              message,
+              widget.message,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
@@ -230,7 +259,7 @@ class ErrorCard extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           FilledButton.tonal(
-            onPressed: onRetry,
+            onPressed: widget.onRetry,
             style: FilledButton.styleFrom(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),

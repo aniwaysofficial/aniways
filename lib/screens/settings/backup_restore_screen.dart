@@ -2,9 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import 'package:aniways/core/database/repositories/watch_repository.dart';
 import 'package:aniways/core/helpers.dart';
 import 'package:aniways/core/services/backup_restore_service.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
@@ -14,12 +12,10 @@ import 'package:aniways/core/theme/category_colors.dart';
 import 'package:aniways/core/widgets/aniways_snackbar.dart';
 import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 import 'package:aniways/core/widgets/one_ui_scroll_view.dart';
-import 'package:aniways/providers/theme_provider.dart';
 import 'package:aniways/screens/settings/settings_components.dart';
 import 'package:aniways/screens/settings/widgets/restore_summary_sheet.dart';
 
-/// Settings screen for exporting/restoring `.hnm` backups, automated backups,
-/// and storage/cache management.
+/// Settings screen for exporting/restoring `.anw` backups and automated backups.
 class BackupRestoreScreen extends StatefulWidget {
   const BackupRestoreScreen({super.key, this.embedded = false});
 
@@ -31,11 +27,7 @@ class BackupRestoreScreen extends StatefulWidget {
 
 class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
   final SharedPreferencesService _prefs = SharedPreferencesService();
-  final ImageCacheService _cacheService = ImageCacheService.instance;
   final BackupRestoreService _backupService = BackupRestoreService.instance;
-
-  int _cacheSizeBytes = 0;
-  bool _isLoadingCacheSize = true;
 
   String _backupDirPath = '';
   List<BackupItem> _existingBackups = [];
@@ -43,19 +35,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
   @override
   void initState() {
     super.initState();
-    _loadCacheSize();
     _loadBackupDirectoryAndList();
-  }
-
-  Future<void> _loadCacheSize() async {
-    setState(() => _isLoadingCacheSize = true);
-    final size = await _cacheService.getCacheSizeBytes();
-    if (mounted) {
-      setState(() {
-        _cacheSizeBytes = size;
-        _isLoadingCacheSize = false;
-      });
-    }
   }
 
   Future<void> _loadBackupDirectoryAndList() async {
@@ -128,24 +108,13 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       return true;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showOneUiConfirmSheet(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('Use Default'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(dialogCtx, true),
-            icon: const Icon(Icons.folder_open_rounded, size: 18),
-            label: const Text('Choose Folder'),
-          ),
-        ],
-      ),
+      title: title,
+      message: message,
+      cancelLabel: 'Use Default',
+      confirmLabel: 'Choose Folder',
+      confirmIcon: Icons.folder_open_rounded,
     );
 
     if (confirmed == true && mounted) {
@@ -654,32 +623,13 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                         },
                         onDelete: () async {
                           final item = _existingBackups[i];
-                          final confirmed = await showDialog<bool>(
+                          final confirmed = await showOneUiConfirmSheet(
                             context: sheetContext,
-                            builder: (ctx) => AlertDialog(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(24),
-                              ),
-                              title: const Text('Delete Backup?'),
-                              content: Text(
+                            title: 'Delete Backup?',
+                            message:
                                 'Delete ${item.name}? This action cannot be undone.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text('Cancel'),
-                                ),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: Theme.of(context)
-                                        .colorScheme
-                                        .error,
-                                  ),
-                                  child: const Text('Delete'),
-                                ),
-                              ],
-                            ),
+                            confirmLabel: 'Delete',
+                            destructive: true,
                           );
                           if (confirmed == true) {
                             await _backupService.deleteBackupItem(item);
@@ -708,127 +658,6 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 3. Maintenance Actions (Clear Cache, Clear History, Reset Settings)
-  // ═══════════════════════════════════════════════════════════════════════
-
-  Future<void> _confirmClearCache() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text('Clear Image Cache?'),
-        content: Text(
-          'This will remove all downloaded poster covers, banners, and thumbnails (${ImageCacheService.formatBytes(_cacheSizeBytes)}). They will automatically reload as you browse.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogCtx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      await _cacheService.clearCache();
-      await _loadCacheSize();
-      if (mounted) {
-        AniwaysSnackBar.show(
-          context,
-          message: 'Image cache cleared successfully!',
-          icon: Icons.cleaning_services_rounded,
-        );
-      }
-    }
-  }
-
-  Future<void> _confirmClearHistory() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text('Clear Watch History?'),
-        content: const Text(
-          'This will clear episode playback progress and remove all items from Continue Watching. Your library collections will remain safe.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogCtx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            child: const Text('Clear History'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      await WatchRepository.instance.clearAllWatchHistory();
-      if (mounted) {
-        AniwaysSnackBar.show(
-          context,
-          message: 'Watch history cleared!',
-          icon: Icons.history_rounded,
-        );
-      }
-    }
-  }
-
-  Future<void> _confirmResetSettings() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text('Reset Settings to Default?'),
-        content: const Text(
-          'This will revert all appearance, player controls, gestures, and playback preferences back to their factory defaults. Your anime library and history will remain safe.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogCtx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            child: const Text('Reset Settings'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      await _prefs.resetSettingsToDefault();
-      if (mounted) {
-        context.read<ThemeProvider>().reload();
-        setState(() {});
-        AniwaysSnackBar.show(
-          context,
-          message: 'Settings have been reset to default!',
-          icon: Icons.restore_rounded,
-        );
-      }
-    }
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════
   // Main Build
   // ═══════════════════════════════════════════════════════════════════════
 
@@ -836,7 +665,6 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
   Widget build(BuildContext context) {
     final cat = CategoryColors.of(context);
 
-    final maxCacheMb = _prefs.maxImageCacheMb;
     final autoFreq = _prefs.autoBackupFrequency;
     final maxAutoBackups = _prefs.maxAutoBackups;
 
@@ -845,10 +673,6 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       'weekly' => 'Weekly',
       _ => 'Off',
     };
-
-    final cacheSizeText = _isLoadingCacheSize
-        ? 'Calculating...'
-        : '${ImageCacheService.formatBytes(_cacheSizeBytes)} cached';
 
     final restoreSubtitle = _existingBackups.isNotEmpty
         ? '${_existingBackups.length} local ${_existingBackups.length == 1 ? 'backup' : 'backups'} found'
@@ -983,84 +807,6 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                     await _prefs.setMaxAutoBackups(val);
                     setState(() {});
                   },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // ── 3. Storage & Cache ────────────────────────────────────────────
-          const SettingsSectionHeader('Storage & Cache'),
-          Padding(
-            padding: kSettingsHorizontalPadding,
-            child: Column(
-              children: [
-                SettingsSelectorTile<int>(
-                  icon: Icons.storage_rounded,
-                  color: cat.downloads,
-                  title: 'Max Image Cache Size',
-                  subtitle: maxCacheMb >= 1000 ? '1 GB' : '$maxCacheMb MB',
-                  currentValue: maxCacheMb,
-                  options: const [
-                    SettingsOption(
-                      100,
-                      '100 MB',
-                      'Compact cache for limited storage',
-                    ),
-                    SettingsOption(
-                      250,
-                      '250 MB (Recommended)',
-                      'Balanced size for smooth browsing',
-                    ),
-                    SettingsOption(
-                      500,
-                      '500 MB',
-                      'Large cache for extensive browsing',
-                    ),
-                    SettingsOption(
-                      1000,
-                      '1 GB',
-                      'Maximum cache size for heavy libraries',
-                    ),
-                  ],
-                  isFirst: true,
-                  isLast: false,
-                  onSelected: (val) async {
-                    await _prefs.setMaxImageCacheMb(val);
-                    await _cacheService.enforceCacheLimit();
-                    await _loadCacheSize();
-                    setState(() {});
-                  },
-                ),
-                const SizedBox(height: 2),
-                SettingsActionTile(
-                  icon: Icons.cleaning_services_rounded,
-                  color: cat.appearance,
-                  title: 'Clear Image Cache',
-                  subtitle: cacheSizeText,
-                  isFirst: false,
-                  isLast: false,
-                  onTap: _confirmClearCache,
-                ),
-                const SizedBox(height: 2),
-                SettingsActionTile(
-                  icon: Icons.history_toggle_off_rounded,
-                  color: Colors.amber.shade700,
-                  title: 'Clear Watch History',
-                  subtitle: 'Reset playback progress and continue watching',
-                  isFirst: false,
-                  isLast: false,
-                  onTap: _confirmClearHistory,
-                ),
-                const SizedBox(height: 2),
-                SettingsActionTile(
-                  icon: Icons.restart_alt_rounded,
-                  color: Theme.of(context).colorScheme.error,
-                  title: 'Reset Settings to Default',
-                  subtitle: 'Revert theme and player preferences',
-                  isFirst: false,
-                  isLast: true,
-                  onTap: _confirmResetSettings,
                 ),
               ],
             ),

@@ -45,6 +45,7 @@ class MainActivity : FlutterActivity() {
     private val DEVICE_CHANNEL = "com.aniways.app/device_control"
     private val SAF_CHANNEL = "com.aniways.app/saf"
     private val INSTALLER_CHANNEL = "com.aniways.app/app_installer"
+    private val DOWNLOAD_CHANNEL = "com.aniways.app/download_service"
     private val REQUEST_CODE_SAF_TREE = 4221
     private var pendingTreeResult: MethodChannel.Result? = null
     private var audioManager: AudioManager? = null
@@ -351,6 +352,54 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("INSTALL_ERROR", e.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start", "update" -> {
+                    try {
+                        val intent = Intent(this, DownloadForegroundService::class.java).apply {
+                            action = if (call.method == "start") {
+                                DownloadForegroundService.ACTION_START
+                            } else {
+                                DownloadForegroundService.ACTION_UPDATE
+                            }
+                            putExtra(
+                                DownloadForegroundService.EXTRA_TITLE,
+                                call.argument<String>("title") ?: "Aniways Downloads"
+                            )
+                            putExtra(
+                                DownloadForegroundService.EXTRA_BODY,
+                                call.argument<String>("body") ?: "Downloading..."
+                            )
+                            putExtra(
+                                DownloadForegroundService.EXTRA_PROGRESS,
+                                call.argument<Int>("progress") ?: -1
+                            )
+                        }
+                        if (call.method == "start" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(intent)
+                        } else {
+                            startService(intent)
+                        }
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("DOWNLOAD_SERVICE_ERROR", e.message, null)
+                    }
+                }
+                "stop" -> {
+                    try {
+                        val intent = Intent(this, DownloadForegroundService::class.java).apply {
+                            action = DownloadForegroundService.ACTION_STOP
+                        }
+                        startService(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("DOWNLOAD_SERVICE_ERROR", e.message, null)
                     }
                 }
                 else -> result.notImplemented()

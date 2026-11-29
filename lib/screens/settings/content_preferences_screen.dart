@@ -268,8 +268,9 @@ class _ContentPreferencesScreenState extends State<ContentPreferencesScreen> {
                   onChanged: (val) async {
                     HapticFeedback.selectionClick();
                     await _prefs.setCrashReportingEnabled(val);
+                    if (!mounted) return;
                     setState(() {});
-                    if (mounted) {
+                    if (context.mounted) {
                       AniwaysSnackBar.info(
                         context,
                         message: val

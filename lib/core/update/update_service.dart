@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aniways/core/constants.dart';
 import 'package:aniways/core/logger.dart';
 import 'package:aniways/core/services/app_info_service.dart';
+import 'package:aniways/core/services/background_download_service.dart';
 
 import 'update_models.dart';
 
@@ -35,6 +36,11 @@ class UpdateService {
 
   AppRelease? _cachedRelease;
   AppRelease? get cachedRelease => _cachedRelease;
+  Future<UpdateCheckResult>? _inFlightCheck;
+
+  /// Holds the latest available update when a newer release is detected.
+  final ValueNotifier<AppRelease?> availableUpdateNotifier =
+      ValueNotifier<AppRelease?>(null);
 
   /// Checks if the 12-hour cooldown period has elapsed since the last automatic check.
   /// Always returns false in debug mode so auto-update checks never run during development.
@@ -85,7 +91,18 @@ class UpdateService {
   }
 
   /// Queries GitHub's latest release API and checks if a newer version is available.
-  Future<UpdateCheckResult> checkForUpdate({bool isManual = false}) async {
+  /// Deduplicates concurrent calls so multiple callers share the same request.
+  Future<UpdateCheckResult> checkForUpdate({bool isManual = false}) {
+    final existing = _inFlightCheck;
+    if (existing != null) return existing;
+    final future = _performCheckForUpdate().whenComplete(() {
+      _inFlightCheck = null;
+    });
+    _inFlightCheck = future;
+    return future;
+  }
+
+  Future<UpdateCheckResult> _performCheckForUpdate() async {
     try {
       final url =
           'https://api.github.com/repos/${AppConstants.githubRepo}/releases/latest';
@@ -102,8 +119,9 @@ class UpdateService {
       _cachedRelease = release;
       await recordCheckTime();
 
-      final currentVersion = AppInfoService.instance.version;
+      final currentVersion = AppInfoService.instance.fullVersion;
       final isNewer = release.isNewerThan(currentVersion);
+      availableUpdateNotifier.value = isNewer ? release : null;
 
       return UpdateCheckResult(hasUpdate: isNewer, release: release);
     } on DioException catch (e) {
@@ -165,28 +183,73 @@ class UpdateService {
   }
 
   /// Streams the download of the specified [asset] into the temporary cache directory.
+  /// Reuses an existing verified APK if already downloaded, and writes via `.part`
+  /// so interrupted downloads never leave a corrupt APK behind.
   Future<File?> downloadUpdate({
     required ReleaseAsset asset,
     required void Function(DownloadProgress progress) onProgress,
     CancelToken? cancelToken,
   }) async {
+    final dir = await getUpdatesDirectory();
+    final filePath = '${dir.path}${Platform.pathSeparator}${asset.name}';
+    final file = File(filePath);
+
+    // Reuse already-downloaded complete APK (e.g. after returning from install permission settings)
+    if (await file.exists()) {
+      final len = await file.length();
+      if (len > 0 && (asset.size <= 0 || len == asset.size)) {
+        onProgress(DownloadProgress(receivedBytes: len, totalBytes: len));
+        return file;
+      }
+    }
+
+    const fgTag = 'app_update';
+    DateTime lastFgUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+    DateTime lastUiUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+    await BackgroundDownloadService.instance.acquire(
+      fgTag,
+      title: 'Downloading Aniways Update',
+      body: asset.name,
+      progress: 0,
+    );
+
     try {
       await cleanOldUpdates();
-      final dir = await getUpdatesDirectory();
-      final filePath = '${dir.path}${Platform.pathSeparator}${asset.name}';
-      final file = File(filePath);
+      final partPath = '$filePath.part';
+      final partFile = File(partPath);
 
       await _dio.download(
         asset.downloadUrl,
-        filePath,
+        partPath,
         cancelToken: cancelToken,
         onReceiveProgress: (received, total) {
-          onProgress(
-            DownloadProgress(receivedBytes: received, totalBytes: total),
-          );
+          final now = DateTime.now();
+          if (now.difference(lastUiUpdate).inMilliseconds >= 100 ||
+              (total > 0 && received >= total)) {
+            lastUiUpdate = now;
+            onProgress(
+              DownloadProgress(receivedBytes: received, totalBytes: total),
+            );
+          }
+          if (total > 0) {
+            if (now.difference(lastFgUpdate).inMilliseconds >= 750 ||
+                received == total) {
+              lastFgUpdate = now;
+              final pct = ((received / total) * 100).round().clamp(0, 100);
+              BackgroundDownloadService.instance.update(
+                fgTag,
+                title: 'Downloading Aniways Update',
+                body: '${asset.name} · $pct%',
+                progress: pct,
+              );
+            }
+          }
         },
       );
 
+      if (await partFile.exists()) {
+        await partFile.rename(filePath);
+      }
       if (await file.exists()) {
         return file;
       }
@@ -202,6 +265,8 @@ class UpdateService {
     } catch (e) {
       log.e('Unexpected error during update download: $e');
       rethrow;
+    } finally {
+      await BackgroundDownloadService.instance.release(fgTag);
     }
   }
 }

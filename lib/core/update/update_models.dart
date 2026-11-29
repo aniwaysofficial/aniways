@@ -172,17 +172,24 @@ class AppRelease {
     }
   }
 
-  /// Compares two semantic version strings (e.g. "1.0.2" vs "1.0.0+1").
+  /// Compares two semantic version strings (e.g. "1.1.0" vs "1.1.0-beta+2").
   /// Returns > 0 if v1 > v2, < 0 if v1 < v2, and 0 if equal.
   static int compareSemVer(String v1, String v2) {
-    final clean1 = (v1.startsWith('v') || v1.startsWith('V')) ? v1.substring(1) : v1;
-    final clean2 = (v2.startsWith('v') || v2.startsWith('V')) ? v2.substring(1) : v2;
+    final clean1 =
+        (v1.startsWith('v') || v1.startsWith('V')) ? v1.substring(1) : v1;
+    final clean2 =
+        (v2.startsWith('v') || v2.startsWith('V')) ? v2.substring(1) : v2;
 
-    final parts1 = clean1.split('+');
-    final parts2 = clean2.split('+');
+    final buildSplit1 = clean1.split('+');
+    final buildSplit2 = clean2.split('+');
 
-    final nums1 = parts1[0].split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final nums2 = parts2[0].split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final preSplit1 = buildSplit1[0].split('-');
+    final preSplit2 = buildSplit2[0].split('-');
+
+    final nums1 =
+        preSplit1[0].split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final nums2 =
+        preSplit2[0].split('.').map((e) => int.tryParse(e) ?? 0).toList();
 
     final maxLen = nums1.length > nums2.length ? nums1.length : nums2.length;
     for (var i = 0; i < maxLen; i++) {
@@ -192,9 +199,32 @@ class AppRelease {
       if (n1 < n2) return -1;
     }
 
-    // Compare build numbers if base versions are identical
-    final build1 = parts1.length > 1 ? int.tryParse(parts1[1]) ?? 0 : 0;
-    final build2 = parts2.length > 1 ? int.tryParse(parts2[1]) ?? 0 : 0;
+    // SemVer pre-release: stable (no pre-release) > pre-release (e.g. 1.1.0 > 1.1.0-beta)
+    final pre1 = preSplit1.length > 1 ? preSplit1.sublist(1).join('-') : '';
+    final pre2 = preSplit2.length > 1 ? preSplit2.sublist(1).join('-') : '';
+    if (pre1.isEmpty && pre2.isNotEmpty) return 1;
+    if (pre1.isNotEmpty && pre2.isEmpty) return -1;
+    if (pre1 != pre2) {
+      final p1 = pre1.split('.');
+      final p2 = pre2.split('.');
+      final maxPre = p1.length > p2.length ? p1.length : p2.length;
+      for (var i = 0; i < maxPre; i++) {
+        if (i >= p1.length) return -1;
+        if (i >= p2.length) return 1;
+        final a = int.tryParse(p1[i]);
+        final b = int.tryParse(p2[i]);
+        if (a != null && b != null) {
+          if (a != b) return a.compareTo(b);
+        } else {
+          final cmp = p1[i].compareTo(p2[i]);
+          if (cmp != 0) return cmp;
+        }
+      }
+    }
+
+    // Compare build numbers if base + pre-release versions are identical
+    final build1 = buildSplit1.length > 1 ? int.tryParse(buildSplit1[1]) ?? 0 : 0;
+    final build2 = buildSplit2.length > 1 ? int.tryParse(buildSplit2[1]) ?? 0 : 0;
     return build1.compareTo(build2);
   }
 }

@@ -5,6 +5,7 @@ import 'package:aniways/core/network/anilist_service.dart';
 import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/services/blurred_cover_service.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
+import 'package:aniways/core/widgets/aniways_refresh_indicator.dart';
 import 'package:aniways/core/widgets/one_ui_scroll_view.dart';
 import 'package:aniways/navigation/main_navigation.dart' show MainNavigation;
 import 'package:aniways/providers/anime_lists.dart' show describeError;
@@ -86,7 +87,7 @@ class _GenresScreenState extends State<GenresScreen> {
     );
 
     return Scaffold(
-      body: RefreshIndicator(
+      body: AniwaysRefreshIndicator(
         onRefresh: () => _loadGenres(forceRefresh: true),
         child: CustomScrollView(
           scrollCacheExtent: const ScrollCacheExtent.pixels(800),

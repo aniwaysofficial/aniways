@@ -1,20 +1,28 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:better_player/better_player.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:aniways/core/database/repositories/collection_repository.dart';
+import 'package:aniways/core/database/repositories/download_repository.dart';
+import 'package:aniways/core/database/repositories/offline_cache_repository.dart';
+import 'package:aniways/core/database/repositories/stats_repository.dart';
 import 'package:aniways/core/database/repositories/watch_repository.dart';
 import 'package:aniways/core/device_control.dart';
 import 'package:aniways/core/extensions/manager/extension_manager.dart';
 import 'package:aniways/core/logger.dart';
 import 'package:aniways/core/network/extractor_service.dart';
+import 'package:aniways/core/network/network_utils.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 export 'package:aniways/core/storage/shared_preferences_service.dart'
     show EpisodeViewMode;
 import 'package:aniways/core/subtitles/ass_converter.dart';
+import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 import 'package:aniways/models/anime_media.dart';
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -103,6 +111,17 @@ class WatchProvider extends ChangeNotifier {
       }
     });
   }
+
+  bool isOfflineMode = false;
+  bool isPlayingOffline = false;
+  bool currentEpHasOfflineSub = false;
+  bool currentEpHasOfflineDub = false;
+  bool get hasOfflineNetworkBlock =>
+      isOfflineMode || !NetworkUtils().hasInternet;
+  bool get canSwitchToSub =>
+      hasOfflineNetworkBlock ? currentEpHasOfflineSub : hasSub;
+  bool get canSwitchToDub =>
+      hasOfflineNetworkBlock ? currentEpHasOfflineDub : hasDub;
 
   // ── Per-anime playback preference overrides ───────────────────────────
   String? _preferredServer;
@@ -233,8 +252,53 @@ class WatchProvider extends ChangeNotifier {
   Duration? _pendingResumePosition;
   int _currentRequestId = 0;
   bool _isDisposed = false;
+  final StatsRepository _statsRepo = StatsRepository.instance;
+  final Stopwatch _activeWatchStopwatch = Stopwatch();
+
+  void _syncWatchTimer() {
+    final shouldRun =
+        !_isDisposed &&
+        _anime != null &&
+        isPlayingNotifier.value &&
+        isInitializedNotifier.value &&
+        !isBufferingNotifier.value &&
+        _targetSeekPosition == null;
+    if (shouldRun) {
+      if (!_activeWatchStopwatch.isRunning) {
+        _activeWatchStopwatch.start();
+      }
+    } else {
+      if (_activeWatchStopwatch.isRunning) {
+        _activeWatchStopwatch.stop();
+      }
+    }
+  }
+
+  void _flushWatchTime({bool syncTimerAfter = true}) {
+    _activeWatchStopwatch.stop();
+    final elapsedMs = _activeWatchStopwatch.elapsedMilliseconds;
+    _activeWatchStopwatch.reset();
+
+    final anime = _anime;
+    if (anime != null && elapsedMs >= 500) {
+      // Cap single-flush delta to 30s to guard against device sleep / background spikes
+      final cappedMs = elapsedMs > 30000 ? 30000 : elapsedMs;
+      unawaited(
+        _statsRepo.recordWatchTime(
+          anime: anime,
+          deltaMs: cappedMs,
+          audio: selectedAudio.name,
+        ),
+      );
+    }
+
+    if (syncTimerAfter) {
+      _syncWatchTimer();
+    }
+  }
 
   void _disposePlayerController() {
+    _flushWatchTime(syncTimerAfter: false);
     _targetSeekPosition = null;
     _lastSeekTime = null;
     bufferedNotifier.value = Duration.zero;
@@ -373,6 +437,7 @@ class WatchProvider extends ChangeNotifier {
     }
 
     state = WatchState.loading;
+    isOfflineMode = false;
     errorMessage = null;
     statusNotice = null;
     notifyListeners();
@@ -410,6 +475,13 @@ class WatchProvider extends ChangeNotifier {
       if (_isDisposed) return;
 
       if (availableProviders.isEmpty) {
+        final savedState = await _watchRepo.getAnimeWatchState(anime.id);
+        if (await _tryLoadOfflineFallback(
+          anime.id,
+          preferredEpisode: savedState?.episode,
+        )) {
+          return;
+        }
         state = WatchState.noExtensions;
         errorMessage = !hasExtensionsInstalled
             ? 'No source extensions installed.'
@@ -510,8 +582,82 @@ class WatchProvider extends ChangeNotifier {
       }
       initialProvider ??= poolToUse.first.id;
 
-      await _loadEpisodesWithFallback(initialProvider, preferredEpisode: savedState?.episode);
+      // Show cached provider episodes immediately when available, then refresh
+      // silently in the background so the Watch tab doesn't stall on slow hosts.
+      final cachedProviders = await OfflineCacheRepository.instance
+          .getProviderEpisodes(anime.id, preferredProviderId: initialProvider);
+      if (_isDisposed) return;
+
+      ProviderEpisodes? cachedMatch;
+      if (cachedProviders.isNotEmpty) {
+        for (final pe in cachedProviders) {
+          _probedProviderEpisodes[pe.providerId] = pe;
+        }
+        final poolIds = poolToUse.map((p) => p.id).toSet();
+        final eligible = cachedProviders
+            .where(
+              (pe) =>
+                  (pe.hasSub || pe.hasDub) &&
+                  (poolIds.isEmpty || poolIds.contains(pe.providerId)),
+            )
+            .toList();
+        if (eligible.isNotEmpty) {
+          if (selectedAudio == StreamAudio.dub) {
+            cachedMatch =
+                eligible.where((pe) => pe.providerId == initialProvider && pe.hasDub).firstOrNull ??
+                eligible.where((pe) => pe.hasDub).firstOrNull ??
+                eligible.where((pe) => pe.providerId == initialProvider).firstOrNull ??
+                eligible.first;
+          } else {
+            cachedMatch =
+                eligible.where((pe) => pe.providerId == initialProvider).firstOrNull ??
+                eligible.first;
+          }
+        }
+      }
+
+      if (cachedMatch != null) {
+        selectedProviderId = cachedMatch.providerId;
+        currentProviderEpisodes = cachedMatch;
+        if (selectedAudio == StreamAudio.dub && !cachedMatch.hasDub && cachedMatch.hasSub) {
+          selectedAudio = StreamAudio.sub;
+        } else if (selectedAudio == StreamAudio.sub && !cachedMatch.hasSub && cachedMatch.hasDub) {
+          selectedAudio = StreamAudio.dub;
+        }
+        final cachedEpList = cachedMatch.forAudio(selectedAudio);
+        if (cachedEpList.isNotEmpty) {
+          final prefEp = savedState?.episode;
+          currentEpisode = prefEp != null
+              ? cachedEpList.firstWhere(
+                  (e) => e.number == prefEp,
+                  orElse: () => cachedEpList.first,
+                )
+              : cachedEpList.first;
+        } else {
+          currentEpisode = null;
+        }
+        syncChunkWithCurrentEpisode();
+        state = WatchState.episodesReady;
+        notifyListeners();
+
+        unawaited(
+          _loadEpisodesWithFallback(
+            initialProvider,
+            preferredEpisode: savedState?.episode,
+            isBackgroundRefresh: true,
+            initialSelectedProvider: cachedMatch.providerId,
+          ),
+        );
+      } else {
+        await _loadEpisodesWithFallback(
+          initialProvider,
+          preferredEpisode: savedState?.episode,
+        );
+      }
     } catch (e) {
+      if (_isDisposed) return;
+      log.w('WatchProvider.init online load failed, checking offline downloads: $e');
+      if (await _tryLoadOfflineFallback(anime.id)) return;
       if (_isDisposed) return;
       log.e('WatchProvider.init error', error: e);
       state = WatchState.error;
@@ -520,7 +666,162 @@ class WatchProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadEpisodesWithFallback(String initialProviderId, {int? preferredEpisode}) async {
+  /// Falls back to cached provider episodes first, then completed local
+  /// downloads when offline or when no providers return episodes.
+  Future<bool> _tryLoadOfflineFallback(
+    int animeId, {
+    int? preferredEpisode,
+  }) async {
+    try {
+      final savedPrefs = await _watchRepo.getAnimePreferences(animeId);
+      final savedState = await _watchRepo.getAnimeWatchState(animeId);
+      final preferredProv =
+          savedPrefs?.preferredProvider ?? savedState?.provider;
+
+      // 1. Prefer cached full provider episode lists if available
+      final cachedProviders = await OfflineCacheRepository.instance
+          .getProviderEpisodes(animeId, preferredProviderId: preferredProv);
+
+      ProviderEpisodes? chosenResult;
+      String? chosenProviderId;
+
+      if (cachedProviders.isNotEmpty) {
+        for (final pe in cachedProviders) {
+          _probedProviderEpisodes[pe.providerId] = pe;
+        }
+        chosenResult = cachedProviders.first;
+        chosenProviderId = chosenResult.providerId;
+      } else {
+        // 2. Otherwise synthesize episode list from completed local downloads
+        final rows =
+            await DownloadRepository.instance.getAnimeDownloadRows(animeId);
+        final completedRows = rows
+            .where((r) =>
+                r.status == DownloadStatus.completed &&
+                r.localVideoPath.isNotEmpty)
+            .toList()
+          ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+
+        if (completedRows.isEmpty) return false;
+
+        final subEps = <EpisodeItem>[];
+        final dubEps = <EpisodeItem>[];
+        String? offlineProviderId;
+
+        for (final r in completedRows) {
+          if (!await File(r.localVideoPath).exists()) continue;
+          offlineProviderId ??=
+              (r.providerId != null && r.providerId!.isNotEmpty)
+                  ? r.providerId
+                  : 'offline';
+          final audio = r.audio == 'dub' ? StreamAudio.dub : StreamAudio.sub;
+          final ep = EpisodeItem(
+            id: 'offline/${r.animeId}/${r.audio}/${r.episodeNumber}',
+            number: r.episodeNumber,
+            title: (r.episodeTitle != null && r.episodeTitle!.isNotEmpty)
+                ? r.episodeTitle!
+                : 'Episode ${r.episodeNumber}',
+            audio: audio,
+            image: r.episodeThumbnail,
+          );
+          if (audio == StreamAudio.dub) {
+            dubEps.add(ep);
+          } else {
+            subEps.add(ep);
+          }
+        }
+
+        if (subEps.isEmpty && dubEps.isEmpty) return false;
+        chosenProviderId = offlineProviderId ?? 'offline';
+        chosenResult = ProviderEpisodes(
+          providerId: chosenProviderId,
+          providerTitle: _anime?.title ?? 'Offline',
+          matchScore: 1.0,
+          sub: subEps,
+          dub: dubEps,
+        );
+      }
+
+      if (_isDisposed) return false;
+
+      final audioPref = savedPrefs?.preferredAudio ??
+          savedState?.audio ??
+          _prefs.defaultAudioTrack;
+      selectedAudio = audioPref == 'dub' ? StreamAudio.dub : StreamAudio.sub;
+
+      if (selectedAudio == StreamAudio.dub &&
+          !chosenResult.hasDub &&
+          chosenResult.hasSub) {
+        selectedAudio = StreamAudio.sub;
+      } else if (selectedAudio == StreamAudio.sub &&
+          !chosenResult.hasSub &&
+          chosenResult.hasDub) {
+        selectedAudio = StreamAudio.dub;
+      }
+
+      selectedProviderId = chosenProviderId;
+      currentProviderEpisodes = chosenResult;
+      _probedProviderEpisodes[chosenProviderId] = chosenResult;
+
+      // In offline mode, only expose providers that actually have cached or
+      // downloaded episodes so uncached providers don't show "No episodes found".
+      final cachedIds = _probedProviderEpisodes.keys.toSet();
+      final existingById = {for (final p in availableProviders) p.id: p};
+      availableProviders = cachedIds.map((id) {
+        final existing = existingById[id];
+        final pe = _probedProviderEpisodes[id]!;
+        if (existing != null) {
+          return ProviderInfo(
+            id: existing.id,
+            name: existing.name,
+            iconUrl: existing.iconUrl,
+            audio: existing.audio,
+            status: 'offline',
+            isAdult: existing.isAdult,
+          );
+        }
+        return ProviderInfo(
+          id: id,
+          name: pe.providerTitle.isNotEmpty ? pe.providerTitle : null,
+          audio: [
+            if (pe.hasSub) StreamAudio.sub,
+            if (pe.hasDub) StreamAudio.dub,
+          ],
+          status: 'offline',
+        );
+      }).toList();
+
+      isOfflineMode = true;
+
+      final targetEpNum = preferredEpisode ?? savedState?.episode;
+      final epList = chosenResult.forAudio(selectedAudio);
+      if (epList.isNotEmpty) {
+        currentEpisode = targetEpNum != null
+            ? epList.firstWhere(
+                (e) => e.number == targetEpNum,
+                orElse: () => epList.first,
+              )
+            : epList.first;
+      } else {
+        currentEpisode = null;
+      }
+
+      syncChunkWithCurrentEpisode();
+      state = WatchState.episodesReady;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      log.w('Offline fallback failed: $e');
+      return false;
+    }
+  }
+
+  Future<void> _loadEpisodesWithFallback(
+    String initialProviderId, {
+    int? preferredEpisode,
+    bool isBackgroundRefresh = false,
+    String? initialSelectedProvider,
+  }) async {
     final toTry = <String>[];
     final isAnimeAdult = _anime?.isAdult ?? false;
     final adultEnabled = _prefs.enableAdultContent;
@@ -567,8 +868,19 @@ class WatchProvider extends ChangeNotifier {
     for (int i = 0; i < toTry.length; i++) {
       final providerId = toTry[i];
       if (_isDisposed) return;
+      if (isBackgroundRefresh && selectedProviderId != initialSelectedProvider) {
+        return;
+      }
       try {
-        final result = await extractorService.episodes(_anime!.id, providerId);
+        final result = await extractorService
+            .episodes(_anime!.id, providerId)
+            .timeout(
+              const Duration(seconds: 12),
+              onTimeout: () {
+                log.w('Provider "$providerId" timed out listing episodes');
+                return null;
+              },
+            );
         if (_isDisposed) return;
 
         if (result != null && (result.hasSub || result.hasDub)) {
@@ -594,15 +906,26 @@ class WatchProvider extends ChangeNotifier {
             selectedAudio = StreamAudio.dub;
           }
 
+          if (isBackgroundRefresh && selectedProviderId != initialSelectedProvider) {
+            return;
+          }
+
+          final keepEpNumber = currentEpisode?.number ?? preferredEpisode;
           selectedProviderId = providerId;
           currentProviderEpisodes = result;
           _probedProviderEpisodes[providerId] = result;
+          unawaited(
+            OfflineCacheRepository.instance.saveProviderEpisodes(
+              _anime!.id,
+              result,
+            ),
+          );
 
           final epList = result.forAudio(selectedAudio);
           if (epList.isNotEmpty) {
-            if (preferredEpisode != null) {
+            if (keepEpNumber != null) {
               currentEpisode = epList.firstWhere(
-                (e) => e.number == preferredEpisode,
+                (e) => e.number == keepEpNumber,
                 orElse: () => epList.first,
               );
             } else {
@@ -623,14 +946,36 @@ class WatchProvider extends ChangeNotifier {
     }
 
     if (_isDisposed) return;
+    // Background refresh already has valid cached episodes displayed; keep them.
+    if (isBackgroundRefresh) return;
+    if (_anime != null &&
+        await _tryLoadOfflineFallback(
+          _anime!.id,
+          preferredEpisode: preferredEpisode,
+        )) {
+      return;
+    }
+    if (_isDisposed) return;
+    bool offline = !NetworkUtils().hasInternet;
+    if (!offline) {
+      try {
+        final results = await Connectivity().checkConnectivity();
+        offline = results.every((r) => r == ConnectivityResult.none);
+      } catch (_) {}
+    }
+    if (_isDisposed) return;
     state = WatchState.error;
-    errorMessage = 'No episodes found for "${_anime?.title}" across all providers.';
+    isOfflineMode = offline;
+    errorMessage = offline
+        ? "You're offline. Connect to load episodes."
+        : 'No episodes found for "${_anime?.title}" across all providers.';
     notifyListeners();
   }
 
   /// Triggers on-demand background probing of all online providers for the current anime.
   /// Called when the user opens the Providers sheet / tab.
   Future<void> probeProvidersForCurrentAnime() async {
+    if (isOfflineMode) return;
     final animeId = _anime?.id;
     if (animeId == null) return;
 
@@ -738,6 +1083,12 @@ class WatchProvider extends ChangeNotifier {
       _saveAnimePreferences(provider: providerId);
       currentProviderEpisodes = result;
       _probedProviderEpisodes[providerId] = result;
+      unawaited(
+        OfflineCacheRepository.instance.saveProviderEpisodes(
+          _anime!.id,
+          result,
+        ),
+      );
       if (selectedAudio == StreamAudio.dub && !result.hasDub) {
         selectedAudio = StreamAudio.sub;
         _showNotice('${result.providerId} only offers Subtitled episodes');
@@ -904,6 +1255,33 @@ class WatchProvider extends ChangeNotifier {
 
   // ── Playback Execution ────────────────────────────────────────────────
 
+  bool _hasReachedCompletion(
+    Duration pos,
+    Duration dur, {
+    bool viaNextButton = false,
+  }) {
+    if (dur.inMilliseconds <= 0) return false;
+    final percent = pos.inMilliseconds / dur.inMilliseconds;
+    if (percent >= 0.90) return true;
+    final outro = watchResult?.outro;
+    if (outro != null && outro.start > 0 && pos.inSeconds >= outro.start) {
+      return true;
+    }
+    if (viaNextButton && percent >= 0.85) return true;
+    return false;
+  }
+
+  Future<void> _markCurrentEpisodeCompleted(EpisodeItem ep) async {
+    if (_anime == null) return;
+    await _watchRepo.markEpisodeWatched(
+      anime: _anime!,
+      episodeNumber: ep.number,
+      episodeTitle: ep.title,
+      episodeThumbnail: ep.image,
+    );
+    await _checkAndSetCompletedIfFinished(ep.number);
+  }
+
   /// Cancels any active or pending stream loading and halts playback immediately.
   /// Flushes current playback progress to database and refreshes watched state.
   Future<void> cancelPlayback() async {
@@ -949,10 +1327,9 @@ class WatchProvider extends ChangeNotifier {
 
         if (_isDisposed) return;
 
-        // If completed (>= 90%), advance resume state pointer to next episode if available
-        final percent = currentPos.inMilliseconds / totalDur.inMilliseconds;
-        if (percent >= 0.90) {
-          await _checkAndSetCompletedIfFinished(currentEpisode!.number);
+        // If completed (>= 90% or reached outro), mark 100% watched & advance resume state
+        if (_hasReachedCompletion(currentPos, totalDur)) {
+          await _markCurrentEpisodeCompleted(currentEpisode!);
           if (_isDisposed) return;
           final nextNumber = currentEpisode!.number + 1;
           final nextInList = allEpisodesForAudio
@@ -1033,7 +1410,11 @@ class WatchProvider extends ChangeNotifier {
   }
 
   /// Starts playback for [ep] with request cancellation & multi-tier fallback.
-  Future<void> playEpisode(EpisodeItem ep, {Color? accent}) async {
+  Future<void> playEpisode(
+    EpisodeItem ep, {
+    Color? accent,
+    BuildContext? context,
+  }) async {
     if (accent != null) accentColor = accent;
     _cancelAutoNextTimer();
 
@@ -1042,20 +1423,20 @@ class WatchProvider extends ChangeNotifier {
       final currentPos = positionNotifier.value;
       final totalDur = durationNotifier.value;
       if (totalDur.inSeconds > 0 && currentPos.inSeconds > 0) {
-        await _watchRepo.saveProgress(
-          anime: _anime!,
-          episodeNumber: currentEpisode!.number,
-          episodeTitle: currentEpisode!.title,
-          episodeThumbnail: currentEpisode!.image,
-          position: currentPos,
-          duration: totalDur,
-          providerId: selectedProviderId,
-          audio: selectedAudio.name,
-        );
-
-        final percent = currentPos.inMilliseconds / totalDur.inMilliseconds;
-        if (percent >= 0.90) {
-          await _checkAndSetCompletedIfFinished(currentEpisode!.number);
+        if (_hasReachedCompletion(currentPos, totalDur)) {
+          await _markCurrentEpisodeCompleted(currentEpisode!);
+          await _refreshWatchedProgress();
+        } else {
+          await _watchRepo.saveProgress(
+            anime: _anime!,
+            episodeNumber: currentEpisode!.number,
+            episodeTitle: currentEpisode!.title,
+            episodeThumbnail: currentEpisode!.image,
+            position: currentPos,
+            duration: totalDur,
+            providerId: selectedProviderId,
+            audio: selectedAudio.name,
+          );
         }
       }
     }
@@ -1076,14 +1457,194 @@ class WatchProvider extends ChangeNotifier {
     errorMessage = null;
     notifyListeners();
 
-    await _fetchAndPlayWithFallback(ep, requestId);
+    final navigator = context != null && context.mounted
+        ? Navigator.of(context, rootNavigator: true)
+        : null;
+    await _fetchAndPlayWithFallback(ep, requestId, navigator: navigator);
   }
 
-  Future<void> _fetchAndPlayWithFallback(EpisodeItem ep, int requestId) async {
+  Future<bool> _promptSwitchToOtherOfflineAudio(
+    NavigatorState? navigator,
+    int episodeNumber,
+    StreamAudio missingAudio,
+    StreamAudio availableAudio,
+  ) async {
+    if (navigator == null || !navigator.mounted) return false;
+    final availableLabel =
+        availableAudio == StreamAudio.sub ? 'Subtitled' : 'Dubbed';
+    final missingLabel =
+        missingAudio == StreamAudio.sub ? 'Subtitled' : 'Dubbed';
+    return await showOneUiConfirmSheet(
+          context: navigator.context,
+          title: 'Play $availableLabel version?',
+          message:
+              'Episode $episodeNumber is not downloaded in $missingLabel, but the $availableLabel version is available offline.',
+          confirmLabel: 'Play $availableLabel',
+        ) ==
+        true;
+  }
+
+  Future<void> _fetchAndPlayWithFallback(
+    EpisodeItem ep,
+    int requestId, {
+    NavigatorState? navigator,
+  }) async {
+    // 0. Prefer completed local offline download if available
+    if (_anime != null) {
+      try {
+        final otherAudio =
+            ep.audio == StreamAudio.sub ? StreamAudio.dub : StreamAudio.sub;
+        final offline = await DownloadRepository.instance.getCompletedDownload(
+          _anime!.id,
+          ep.number,
+          ep.audio.name,
+        );
+        final otherOffline = await DownloadRepository.instance
+            .getCompletedDownload(_anime!.id, ep.number, otherAudio.name);
+        final hasCurrent =
+            offline != null &&
+            offline.localVideoPath.isNotEmpty &&
+            await File(offline.localVideoPath).exists();
+        final hasOther =
+            otherOffline != null &&
+            otherOffline.localVideoPath.isNotEmpty &&
+            await File(otherOffline.localVideoPath).exists();
+        currentEpHasOfflineSub =
+            ep.audio == StreamAudio.sub ? hasCurrent : hasOther;
+        currentEpHasOfflineDub =
+            ep.audio == StreamAudio.dub ? hasCurrent : hasOther;
+        if (hasCurrent) {
+          final subs = <SubtitleTrack>[];
+          try {
+            final decoded = json.decode(offline.subtitlesJson);
+            if (decoded is List) {
+              for (final item in decoded.whereType<Map<String, dynamic>>()) {
+                final sub = DownloadedSubtitle.fromJson(item);
+                if (sub.localPath.isNotEmpty &&
+                    await File(sub.localPath).exists()) {
+                  subs.add(
+                    SubtitleTrack(
+                      url: sub.localPath,
+                      label: sub.label,
+                      srclang: sub.srclang,
+                      isDefault: sub.isDefault,
+                    ),
+                  );
+                }
+              }
+            }
+          } catch (_) {}
+
+          final isMp4 = offline.localVideoPath.toLowerCase().endsWith('.mp4');
+          final offlineSource = StreamSource(
+            url: offline.localVideoPath,
+            type: isMp4 ? StreamType.mp4 : StreamType.hls,
+            server: 'Offline',
+            quality: offline.quality,
+            subtitles: subs,
+            isActive: true,
+          );
+          final offlineResult = WatchResult(
+            anilistId: _anime!.id,
+            episode: ep.number,
+            audio: ep.audio,
+            provider: offline.providerId ?? 'offline',
+            streams: [offlineSource],
+            intro: (offline.introStart != null && offline.introEnd != null)
+                ? TimeRange(start: offline.introStart!, end: offline.introEnd!)
+                : null,
+            outro: (offline.outroStart != null && offline.outroEnd != null)
+                ? TimeRange(start: offline.outroStart!, end: offline.outroEnd!)
+                : null,
+          );
+
+          if (_isDisposed) return;
+          isPlayingOffline = true;
+          watchResult = offlineResult;
+          activeSource = offlineSource;
+          await _setupBetterPlayer(offlineSource, requestId);
+          if (_isDisposed) return;
+          state = WatchState.playing;
+          notifyListeners();
+          return;
+        }
+      } catch (e) {
+        log.w('Offline playback fallback to stream: $e');
+      }
+    }
+
+    // Don't attempt online stream extraction when offline.
+    if (hasOfflineNetworkBlock) {
+      if (_isDisposed || requestId != _currentRequestId) return;
+      if (_anime != null && currentEpHasOfflineSub != currentEpHasOfflineDub) {
+        final otherAudio =
+            ep.audio == StreamAudio.sub ? StreamAudio.dub : StreamAudio.sub;
+        final otherAvailable = otherAudio == StreamAudio.sub
+            ? currentEpHasOfflineSub
+            : currentEpHasOfflineDub;
+        if (otherAvailable && navigator != null && navigator.mounted) {
+          final confirmed = await _promptSwitchToOtherOfflineAudio(
+            navigator,
+            ep.number,
+            ep.audio,
+            otherAudio,
+          );
+          if (_isDisposed || requestId != _currentRequestId) return;
+          if (confirmed) {
+            selectedAudio = otherAudio;
+            final otherOffline = await DownloadRepository.instance
+                .getCompletedDownload(_anime!.id, ep.number, otherAudio.name);
+            final otherEp =
+                allEpisodesForAudio
+                    .where((e) => e.number == ep.number)
+                    .firstOrNull ??
+                EpisodeItem(
+                  id: 'offline/${_anime!.id}/${otherAudio.name}/${ep.number}',
+                  number: ep.number,
+                  title: (otherOffline?.episodeTitle != null &&
+                          otherOffline!.episodeTitle!.isNotEmpty)
+                      ? otherOffline.episodeTitle!
+                      : 'Episode ${ep.number}',
+                  audio: otherAudio,
+                  image: otherOffline?.episodeThumbnail ?? ep.image,
+                );
+            currentEpisode = otherEp;
+            syncChunkWithCurrentEpisode();
+            await _fetchAndPlayWithFallback(
+              otherEp,
+              requestId,
+              navigator: navigator,
+            );
+            return;
+          }
+          state = WatchState.episodesReady;
+          notifyListeners();
+          return;
+        }
+      }
+      isPlayingOffline = false;
+      state = WatchState.error;
+      errorMessage =
+          "You're offline. Episode ${ep.number} is not downloaded for offline playback.";
+      notifyListeners();
+      return;
+    }
+
+    // Don't attempt online stream extraction when offline.
+    if (hasOfflineNetworkBlock) {
+      if (_isDisposed) return;
+      isPlayingOffline = false;
+      state = WatchState.error;
+      errorMessage =
+          "You're offline. Episode ${ep.number} is not downloaded for offline playback.";
+      notifyListeners();
+      return;
+    }
+
     // 1. Try current provider: test all playable streams (e.g. MuL-AuD, DatSaV, Vidplay, MyCloud)
     try {
       final result = await extractorService.watch(ep);
-      if (_isDisposed || requestId != _currentRequestId) return;
+      if (_isDisposed) return;
 
       final playable = result.playableStreams;
       if (playable.isNotEmpty) {
@@ -1095,11 +1656,12 @@ class WatchProvider extends ChangeNotifier {
         ];
 
         for (final source in streamsToTry) {
-          if (_isDisposed || requestId != _currentRequestId) return;
+          if (_isDisposed) return;
           try {
+            isPlayingOffline = false;
             activeSource = source;
             await _setupBetterPlayer(source, requestId);
-            if (_isDisposed || requestId != _currentRequestId) return;
+            if (_isDisposed) return;
 
             state = WatchState.playing;
             notifyListeners();
@@ -1120,12 +1682,12 @@ class WatchProvider extends ChangeNotifier {
     // 2. Multi-tier fallback: Try other providers for the exact episode
     for (final p in availableProviders) {
       if (p.id == selectedProviderId || !p.supports(ep.audio) || !p.isOnline) continue;
-      if (_isDisposed || requestId != _currentRequestId) return;
+      if (_isDisposed) return;
 
       try {
         final provResult = _probedProviderEpisodes[p.id] ??
             await extractorService.episodes(_anime!.id, p.id);
-        if (_isDisposed || requestId != _currentRequestId) return;
+        if (_isDisposed) return;
         if (provResult == null) continue;
         _probedProviderEpisodes[p.id] = provResult;
 
@@ -1136,7 +1698,7 @@ class WatchProvider extends ChangeNotifier {
         );
 
         final watchRes = await extractorService.watch(nextEp);
-        if (_isDisposed || requestId != _currentRequestId) return;
+        if (_isDisposed) return;
 
         final playable = watchRes.playableStreams;
         if (playable.isNotEmpty) {
@@ -1147,10 +1709,10 @@ class WatchProvider extends ChangeNotifier {
           ];
 
           for (final source in streamsToTry) {
-            if (_isDisposed || requestId != _currentRequestId) return;
+            if (_isDisposed) return;
             try {
               await _setupBetterPlayer(source, requestId);
-              if (_isDisposed || requestId != _currentRequestId) return;
+              if (_isDisposed) return;
 
               // Successfully set up stream! Only now commit provider state:
               final oldProvider = selectedProviderId;
@@ -1320,20 +1882,37 @@ class WatchProvider extends ChangeNotifier {
       }
     }
 
-    // Start preferred subtitle download in parallel with a 6-second timeout
-    final Future<PlayerSubtitlesSource?> subtitleFuture = preferredTrack != null
-        ? SubtitleLoader.instance
-            .loadTrack(
-              preferredTrack,
-              extraHeaders: effectiveHeaders,
-              isSelected: true,
-            )
-            .timeout(const Duration(seconds: 6))
-            .catchError((e) {
-              log.w('Failed to preload preferred subtitle: $e');
-              return null;
-            })
-        : Future<PlayerSubtitlesSource?>.value(null);
+    // Start preferred subtitle download in parallel (or load from disk for offline)
+    final isLocalFile =
+        !source.url.startsWith('http://') && !source.url.startsWith('https://');
+    final Future<PlayerSubtitlesSource?> subtitleFuture;
+    if (preferredTrack != null && isLocalFile) {
+      subtitleFuture = File(preferredTrack.url).readAsString().then((content) {
+        return PlayerSubtitlesSource(
+          type: PlayerSubtitlesSourceType.memory,
+          name: preferredTrack!.label,
+          content: content,
+          selectedByDefault: true,
+        );
+      }).catchError((e) {
+        log.w('Failed to load offline subtitle: $e');
+        return PlayerSubtitlesSource(type: PlayerSubtitlesSourceType.none);
+      });
+    } else if (preferredTrack != null) {
+      subtitleFuture = SubtitleLoader.instance
+          .loadTrack(
+            preferredTrack,
+            extraHeaders: effectiveHeaders,
+            isSelected: true,
+          )
+          .timeout(const Duration(seconds: 6))
+          .catchError((e) {
+            log.w('Failed to preload preferred subtitle: $e');
+            return null;
+          });
+    } else {
+      subtitleFuture = Future<PlayerSubtitlesSource?>.value(null);
+    }
 
     final subConfig = _buildSubtitlesConfiguration();
 
@@ -1382,8 +1961,21 @@ class WatchProvider extends ChangeNotifier {
     for (final s in source.subtitles) {
       if (preferredTrack != null &&
           s.url == preferredTrack.url &&
-          initialSelectedSub != null) {
+          initialSelectedSub != null &&
+          initialSelectedSub.type != PlayerSubtitlesSourceType.none) {
         initialSubtitles.add(initialSelectedSub);
+      } else if (isLocalFile) {
+        try {
+          final content = await File(s.url).readAsString();
+          initialSubtitles.add(
+            PlayerSubtitlesSource(
+              type: PlayerSubtitlesSourceType.memory,
+              name: s.label,
+              content: content,
+              selectedByDefault: false,
+            ),
+          );
+        } catch (_) {}
       } else {
         final cached = SubtitleLoader.instance.getCached(s.url);
         initialSubtitles.add(
@@ -1424,9 +2016,11 @@ class WatchProvider extends ChangeNotifier {
     }
 
     final dataSource = PlayerDataSource(
-      DataSourceType.network,
+      isLocalFile ? DataSourceType.file : DataSourceType.network,
       source.url,
-      headers: effectiveHeaders.isNotEmpty ? effectiveHeaders : null,
+      headers: (!isLocalFile && effectiveHeaders.isNotEmpty)
+          ? effectiveHeaders
+          : null,
       videoFormat: format,
       videoExtension: isHls ? 'm3u8' : (isDash ? 'mpd' : null),
       useAsmsSubtitles: false, // Disable duplicate manifest parsing to prevent TrackGroup warning
@@ -1569,9 +2163,11 @@ class WatchProvider extends ChangeNotifier {
           showSkipOutroNotifier.value = false;
         }
 
-        // Periodically save watch progress
+        // Periodically save watch progress & flush active watch time
+        _syncWatchTimer();
         if (p != null && d != null && _anime != null && currentEpisode != null) {
           if (p.inSeconds % 5 == 0 && d.inSeconds > 0) {
+            _flushWatchTime();
             _watchRepo.saveProgress(
               anime: _anime!,
               episodeNumber: currentEpisode!.number,
@@ -1609,15 +2205,18 @@ class WatchProvider extends ChangeNotifier {
       case PlayerEventType.play:
         isPlayingNotifier.value = true;
         isBufferingNotifier.value = false;
+        _syncWatchTimer();
         _onPlaybackStarted();
         break;
 
       case PlayerEventType.pause:
         isPlayingNotifier.value = false;
+        _flushWatchTime(syncTimerAfter: false);
         break;
 
       case PlayerEventType.bufferingStart:
         isBufferingNotifier.value = true;
+        _flushWatchTime(syncTimerAfter: false);
         break;
 
       case PlayerEventType.bufferingUpdate:
@@ -1626,6 +2225,7 @@ class WatchProvider extends ChangeNotifier {
 
       case PlayerEventType.bufferingEnd:
         isBufferingNotifier.value = false;
+        _syncWatchTimer();
         _updateBufferedProgress();
         break;
 
@@ -1658,6 +2258,7 @@ class WatchProvider extends ChangeNotifier {
 
       case PlayerEventType.finished:
         isPlayingNotifier.value = false;
+        _flushWatchTime(syncTimerAfter: false);
         _handleEpisodeFinished();
         break;
 
@@ -1670,6 +2271,7 @@ class WatchProvider extends ChangeNotifier {
         break;
 
       case PlayerEventType.exception:
+        _flushWatchTime(syncTimerAfter: false);
         log.w('BetterPlayer exception event received: ${event.parameters}');
         if (state == WatchState.loadingStream || state == WatchState.playing) {
           // If playback failed, attempt next playable stream in current watch result
@@ -1735,7 +2337,26 @@ class WatchProvider extends ChangeNotifier {
     }
 
     if (_prefs.autoNextEpisode && hasNextEpisode) {
-      _startAutoNextCountdown();
+      bool allowAutoNext = true;
+      if (hasOfflineNetworkBlock && _anime != null && currentEpisode != null) {
+        final nextNum = currentEpisode!.number + 1;
+        final offlineNext = await DownloadRepository.instance
+            .getCompletedDownload(_anime!.id, nextNum, selectedAudio.name);
+        allowAutoNext =
+            offlineNext != null &&
+            offlineNext.localVideoPath.isNotEmpty &&
+            await File(offlineNext.localVideoPath).exists();
+      }
+      if (_isDisposed) return;
+      if (allowAutoNext) {
+        _startAutoNextCountdown();
+      } else if (currentEpisode != null) {
+        final nextNum = currentEpisode!.number + 1;
+        showHudNotice(
+          'Episode $nextNum is not downloaded',
+          Icons.cloud_off_rounded,
+        );
+      }
     }
   }
 
@@ -1791,7 +2412,7 @@ class WatchProvider extends ChangeNotifier {
 
     try {
       await _setupBetterPlayer(source, requestId, initialPosition: currentPos);
-      if (_isDisposed || requestId != _currentRequestId) return;
+      if (_isDisposed) return;
       activeSource = source;
       _saveAnimePreferences(server: source.server);
       showHudNotice('Server: ${source.server}', Icons.dns_rounded);
@@ -1800,7 +2421,7 @@ class WatchProvider extends ChangeNotifier {
       }
       notifyListeners();
     } catch (e) {
-      if (_isDisposed || requestId != _currentRequestId) return;
+      if (_isDisposed) return;
       log.w('Failed to switch to stream ${source.server}: $e');
       activeSource = previousSource;
       _showNotice('Failed to switch to ${source.server}');
@@ -1810,9 +2431,106 @@ class WatchProvider extends ChangeNotifier {
 
   // ── Navigation & Control Actions ──────────────────────────────────────
 
-  Future<void> playNextEpisode() async {
+  Future<void> playNextEpisode({BuildContext? context}) async {
     if (currentEpisode == null) return;
+    final navigator = context != null && context.mounted
+        ? Navigator.of(context, rootNavigator: true)
+        : null;
+    if (_anime != null &&
+        _hasReachedCompletion(
+          positionNotifier.value,
+          durationNotifier.value,
+          viaNextButton: true,
+        )) {
+      await _markCurrentEpisodeCompleted(currentEpisode!);
+      await _refreshWatchedProgress();
+    }
     final nextNumber = currentEpisode!.number + 1;
+
+    if (hasOfflineNetworkBlock && _anime != null) {
+      final offlineNext = await DownloadRepository.instance
+          .getCompletedDownload(_anime!.id, nextNumber, selectedAudio.name);
+      final hasOfflineFile =
+          offlineNext != null &&
+          offlineNext.localVideoPath.isNotEmpty &&
+          await File(offlineNext.localVideoPath).exists();
+      if (!hasOfflineFile) {
+        final otherAudio = selectedAudio == StreamAudio.sub
+            ? StreamAudio.dub
+            : StreamAudio.sub;
+        final otherNext = await DownloadRepository.instance
+            .getCompletedDownload(_anime!.id, nextNumber, otherAudio.name);
+        final hasOtherFile =
+            otherNext != null &&
+            otherNext.localVideoPath.isNotEmpty &&
+            await File(otherNext.localVideoPath).exists();
+        if (hasOtherFile && navigator != null && navigator.mounted) {
+          final confirmed = await _promptSwitchToOtherOfflineAudio(
+            navigator,
+            nextNumber,
+            selectedAudio,
+            otherAudio,
+          );
+          if (_isDisposed) return;
+          if (confirmed) {
+            selectedAudio = otherAudio;
+            final otherEp =
+                allEpisodesForAudio
+                    .where((e) => e.number == nextNumber)
+                    .firstOrNull ??
+                EpisodeItem(
+                  id: 'offline/${_anime!.id}/${otherAudio.name}/$nextNumber',
+                  number: nextNumber,
+                  title: (otherNext.episodeTitle != null &&
+                          otherNext.episodeTitle!.isNotEmpty)
+                      ? otherNext.episodeTitle!
+                      : 'Episode $nextNumber',
+                  audio: otherAudio,
+                  image: otherNext.episodeThumbnail,
+                );
+            await playEpisode(
+              otherEp,
+              context: navigator.mounted ? navigator.context : null,
+            );
+          }
+          return;
+        }
+        if (_isDisposed) return;
+        if (isVideoInitialized) {
+          showHudNotice(
+            'Episode $nextNumber is not downloaded',
+            Icons.cloud_off_rounded,
+          );
+        } else {
+          state = WatchState.error;
+          errorMessage =
+              "You're offline. Episode $nextNumber is not downloaded for offline playback.";
+          notifyListeners();
+        }
+        return;
+      }
+      final list = allEpisodesForAudio;
+      final nextEp =
+          list.where((e) => e.number == nextNumber).firstOrNull ??
+          EpisodeItem(
+            id: 'offline/${_anime!.id}/${selectedAudio.name}/$nextNumber',
+            number: nextNumber,
+            title: (offlineNext.episodeTitle != null &&
+                    offlineNext.episodeTitle!.isNotEmpty)
+                ? offlineNext.episodeTitle!
+                : 'Episode $nextNumber',
+            audio: selectedAudio,
+            image: offlineNext.episodeThumbnail,
+          );
+      await playEpisode(
+        nextEp,
+        context: (navigator != null && navigator.mounted)
+            ? navigator.context
+            : null,
+      );
+      return;
+    }
+
     final list = allEpisodesForAudio;
     final nextInCurrent =
         list.where((e) => e.number == nextNumber).firstOrNull;
@@ -2327,6 +3045,7 @@ class WatchProvider extends ChangeNotifier {
   void handleTabVisibility(bool isVisible) {
     if (!isVisible) {
       _currentRequestId++;
+      _flushWatchTime(syncTimerAfter: false);
       betterPlayerController?.pause();
       isPlayingNotifier.value = false;
       _cancelAutoNextTimer();
@@ -2350,6 +3069,7 @@ class WatchProvider extends ChangeNotifier {
     _currentRequestId++;
     _targetSeekPosition = null;
     _lastSeekTime = null;
+    isPlayingOffline = false;
     _disposePlayerController();
     isPlayingNotifier.value = false;
     _cancelAutoNextTimer();
@@ -2607,7 +3327,8 @@ class WatchProvider extends ChangeNotifier {
     _aspectRatioNoticeTimer?.cancel();
     _hudNoticeTimer?.cancel();
 
-    // Flush progress to database if active before disposing notifiers
+    // Flush progress & active watch time to database before disposing notifiers
+    _flushWatchTime(syncTimerAfter: false);
     if (_anime != null && currentEpisode != null) {
       try {
         final currentPos = positionNotifier.value;

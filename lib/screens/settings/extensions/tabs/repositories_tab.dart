@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:aniways/core/database/app_database.dart';
 import 'package:aniways/core/extensions/manager/extension_manager.dart';
+import 'package:aniways/core/widgets/aniways_loading_indicator.dart';
 import 'package:aniways/core/widgets/aniways_snackbar.dart';
 import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 import 'package:aniways/screens/settings/extensions/extensions_shared.dart';
@@ -245,7 +246,9 @@ class RepositoriesTab extends StatelessWidget {
       stream: extensionManager.dbRepository.watchRepositories(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator.adaptive());
+          return const Center(
+            child: AniwaysLoadingIndicator(contained: true),
+          );
         }
 
         final repos = snapshot.data!;

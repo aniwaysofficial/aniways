@@ -2,6 +2,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:aniways/core/database/app_database.dart' show DownloadedEpisode;
+import 'package:aniways/core/database/repositories/download_repository.dart';
 import 'package:aniways/core/network/extractor_service.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
 import 'package:aniways/models/anime_media.dart';
@@ -174,50 +176,85 @@ class PlayerEpisodeSidebar extends StatelessWidget {
                             ),
                           ),
                         )
-                      : ListView.separated(
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
-                          itemCount: episodes.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 8),
-                          itemBuilder: (context, index) {
-                            final ep = episodes[index];
-                            final isCurrent =
-                                wp.currentEpisode?.number == ep.number;
-                            final percent =
-                                wp.watchedPercentages[ep.number];
-                            final effectiveAnime = anime ?? wp.anime;
+                      : StreamBuilder<Map<int, DownloadedEpisode>>(
+                          stream: (anime ?? wp.anime) != null
+                              ? DownloadRepository.instance.watchAnimeDownloads(
+                                  (anime ?? wp.anime)!.id,
+                                )
+                              : const Stream.empty(),
+                          builder: (context, dlSnap) {
+                            final dlMap =
+                                dlSnap.data ?? const <int, DownloadedEpisode>{};
+                            return ListView.separated(
+                              physics: const BouncingScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(
+                                14,
+                                4,
+                                14,
+                                16,
+                              ),
+                              itemCount: episodes.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (context, index) {
+                                final ep = episodes[index];
+                                final isCurrent =
+                                    wp.currentEpisode?.number == ep.number;
+                                final percent =
+                                    wp.watchedPercentages[ep.number];
+                                final effectiveAnime = anime ?? wp.anime;
+                                final dl = dlMap[ep.number];
 
-                            return _SidebarEpisodeTile(
-                              ep: ep,
-                              anime: effectiveAnime,
-                              isCurrent: isCurrent,
-                              watchedPercent: percent,
-                              accent: accent,
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                Navigator.of(context).pop();
-                                if (!isCurrent) {
-                                  wp.playEpisode(ep, accent: accent);
-                                }
-                              },
-                              onOptions: effectiveAnime != null
-                                  ? () {
-                                      showEpisodeWatchOptionsSheet(
-                                        context,
-                                        episode: ep,
-                                        watchProvider: wp,
-                                        anime: effectiveAnime,
+                                return _SidebarEpisodeTile(
+                                  ep: ep,
+                                  anime: effectiveAnime,
+                                  isCurrent: isCurrent,
+                                  watchedPercent: percent,
+                                  download: dl,
+                                  isOfflineMode: wp.hasOfflineNetworkBlock,
+                                  accent: accent,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    final rootCtx = Navigator.of(
+                                      context,
+                                      rootNavigator: true,
+                                    ).context;
+                                    Navigator.of(context).pop();
+                                    if (!isCurrent) {
+                                      wp.playEpisode(
+                                        ep,
                                         accent: accent,
-                                        onPlay: () {
-                                          Navigator.of(context).pop();
-                                          if (!isCurrent) {
-                                            wp.playEpisode(ep, accent: accent);
-                                          }
-                                        },
+                                        context: rootCtx,
                                       );
                                     }
-                                  : null,
+                                  },
+                                  onOptions: effectiveAnime != null
+                                      ? () {
+                                          showEpisodeWatchOptionsSheet(
+                                            context,
+                                            episode: ep,
+                                            watchProvider: wp,
+                                            anime: effectiveAnime,
+                                            accent: accent,
+                                            onPlay: () {
+                                              final rootCtx = Navigator.of(
+                                                context,
+                                                rootNavigator: true,
+                                              ).context;
+                                              Navigator.of(context).pop();
+                                              if (!isCurrent) {
+                                                wp.playEpisode(
+                                                  ep,
+                                                  accent: accent,
+                                                  context: rootCtx,
+                                                );
+                                              }
+                                            },
+                                          );
+                                        }
+                                      : null,
+                                );
+                              },
                             );
                           },
                         ),
@@ -241,6 +278,8 @@ class _SidebarEpisodeTile extends StatelessWidget {
     required this.anime,
     required this.isCurrent,
     required this.watchedPercent,
+    this.download,
+    this.isOfflineMode = false,
     required this.accent,
     required this.onTap,
     this.onOptions,
@@ -250,6 +289,8 @@ class _SidebarEpisodeTile extends StatelessWidget {
   final AnimeMedia? anime;
   final bool isCurrent;
   final double? watchedPercent;
+  final DownloadedEpisode? download;
+  final bool isOfflineMode;
   final Color accent;
   final VoidCallback onTap;
   final VoidCallback? onOptions;
@@ -260,8 +301,14 @@ class _SidebarEpisodeTile extends StatelessWidget {
     final cs = theme.colorScheme;
     final thumbUrl = ep.image ?? anime?.bannerUrl ?? anime?.coverUrl;
     final isCompleted = watchedPercent != null && watchedPercent! >= 0.90;
+    final isDownloaded = download?.status == 'completed';
+    final isOtherAudioDownload =
+        isDownloaded && download!.audio != ep.audio.name;
+    final dimOffline = isOfflineMode && !isDownloaded && !isCurrent;
 
-    return Material(
+    return Opacity(
+      opacity: dimOffline ? 0.55 : 1.0,
+      child: Material(
       color: isCurrent
           ? accent.withValues(alpha: 0.12)
           : cs.surfaceContainerHigh,
@@ -364,58 +411,105 @@ class _SidebarEpisodeTile extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'EP ${ep.number}',
-                          style: TextStyle(
-                            color: isCurrent ? accent : cs.onSurface,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12.5,
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 3,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'EP ${ep.number}',
+                                style: TextStyle(
+                                  color: isCurrent ? accent : cs.onSurface,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              if (isCurrent)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: accent,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text(
+                                    'PLAYING',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              if (ep.filler)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.amber.withValues(alpha: 0.20),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                      color: Colors.amber.withValues(
+                                        alpha: 0.40,
+                                      ),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'FILLER',
+                                    style: TextStyle(
+                                      color: Colors.amber,
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        if (isCurrent) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
+                        const SizedBox(width: 4),
+                        if (isDownloaded) ...[
+                          if (isOtherAudioDownload)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                download!.audio.toUpperCase(),
+                                style: TextStyle(
+                                  color: accent,
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            )
+                          else
+                            Icon(
+                              Icons.download_done_rounded,
                               color: accent,
-                              borderRadius: BorderRadius.circular(6),
+                              size: 14,
                             ),
-                            child: const Text(
-                              'PLAYING',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
+                          const SizedBox(width: 4),
+                        ] else if (isOfflineMode && !isCurrent) ...[
+                          Icon(
+                            Icons.cloud_off_rounded,
+                            color: cs.onSurfaceVariant,
+                            size: 13,
                           ),
+                          const SizedBox(width: 4),
                         ],
-                        if (ep.filler) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.withValues(alpha: 0.20),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: Colors.amber.withValues(alpha: 0.40),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: const Text(
-                              'FILLER',
-                              style: TextStyle(
-                                color: Colors.amber,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                        const Spacer(),
                         if (isCompleted) ...[
                           Icon(
                             Icons.check_circle_rounded,
@@ -459,6 +553,7 @@ class _SidebarEpisodeTile extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

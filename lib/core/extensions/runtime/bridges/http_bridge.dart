@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
-import 'package:aniways/core/constants.dart';
 import 'package:aniways/core/logger.dart';
+import 'package:aniways/core/network/network_utils.dart';
 
 /// Bridges HTTP requests from the JavaScript runtime to Dart's [Dio].
 ///
@@ -18,12 +18,17 @@ class HttpBridge {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
+  static const Duration _defaultConnectTimeout = Duration(seconds: 8);
+  static const Duration _defaultIoTimeout = Duration(seconds: 15);
+  static const Duration _hostCooldown = Duration(seconds: 90);
+  static final Map<String, DateTime> _unreachableHosts = {};
+
   static Dio _createDefaultDio() {
     return Dio(
       BaseOptions(
-        connectTimeout: AppConstants.networkTimeout,
-        receiveTimeout: AppConstants.networkTimeout,
-        sendTimeout: AppConstants.networkTimeout,
+        connectTimeout: _defaultConnectTimeout,
+        receiveTimeout: _defaultIoTimeout,
+        sendTimeout: _defaultIoTimeout,
         responseType: ResponseType.plain,
         validateStatus: (status) => true, // Don't throw on 4xx/5xx; let JS handle it
         headers: {
@@ -77,6 +82,24 @@ class HttpBridge {
       receiveTimeout: timeoutMs != null ? Duration(milliseconds: timeoutMs) : null,
     );
 
+    final host = Uri.tryParse(url)?.host.toLowerCase();
+    if (host != null && host.isNotEmpty) {
+      final blockedUntil = _unreachableHosts[host];
+      if (blockedUntil != null) {
+        if (DateTime.now().isBefore(blockedUntil)) {
+          return {
+            'error': 'Host $host unreachable (cooldown active)',
+            'status': 0,
+            'statusText': 'Error',
+            'headers': <String, String>{},
+            'data': '',
+            'url': url,
+          };
+        }
+        _unreachableHosts.remove(host);
+      }
+    }
+
     try {
       final response = await _dio.request<String>(
         url,
@@ -84,6 +107,10 @@ class HttpBridge {
         queryParameters: params,
         options: options,
       );
+
+      if (host != null && host.isNotEmpty) {
+        _unreachableHosts.remove(host);
+      }
 
       final respHeaders = <String, String>{};
       response.headers.forEach((name, values) {
@@ -96,6 +123,23 @@ class HttpBridge {
         'headers': respHeaders,
         'data': response.data ?? '',
         'url': response.realUri.toString(),
+      };
+    } on DioException catch (e) {
+      if ((e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.connectionError) &&
+          host != null &&
+          host.isNotEmpty &&
+          NetworkUtils().hasInternet) {
+        _unreachableHosts[host] = DateTime.now().add(_hostCooldown);
+      }
+      log.w('HttpBridge error for $method $url: $e');
+      return {
+        'error': e.toString(),
+        'status': 0,
+        'statusText': 'Error',
+        'headers': <String, String>{},
+        'data': '',
+        'url': url,
       };
     } catch (e) {
       log.w('HttpBridge error for $method $url: $e');

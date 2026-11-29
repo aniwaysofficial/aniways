@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:aniways/core/logger.dart';
@@ -14,8 +15,9 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _notifications =
       FlutterLocalNotificationsPlugin();
 
-  static const MethodChannel _deviceChannel =
-      MethodChannel('com.aniways.app/device_control');
+  static const MethodChannel _deviceChannel = MethodChannel(
+    'com.aniways.app/device_control',
+  );
 
   bool _initialized = false;
 
@@ -24,6 +26,12 @@ class NotificationService {
   static const String channelName = 'Episode Releases';
   static const String channelDesc =
       'Notifications when newly released episodes are verified and ready to stream';
+
+  /// Dedicated Android notification channel for offline episode downloads
+  static const String downloadsChannelId = 'episode_downloads';
+  static const String downloadsChannelName = 'Episode Downloads';
+  static const String downloadsChannelDesc =
+      'Download progress and completion alerts for offline episodes';
 
   /// Notification grouping key
   static const String episodeGroupKey = 'com.aniways.notifications.EPISODES';
@@ -42,8 +50,9 @@ class NotificationService {
   Future<void> init() async {
     if (_initialized) return;
 
-    const androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
     const initSettings = InitializationSettings(android: androidSettings);
 
     await _notifications.initialize(
@@ -62,8 +71,8 @@ class NotificationService {
     );
 
     try {
-      final launchDetails =
-          await _notifications.getNotificationAppLaunchDetails();
+      final launchDetails = await _notifications
+          .getNotificationAppLaunchDetails();
       if (launchDetails?.didNotificationLaunchApp == true) {
         final payloadStr = launchDetails?.notificationResponse?.payload;
         if (payloadStr != null && payloadStr.isNotEmpty) {
@@ -80,8 +89,10 @@ class NotificationService {
     }
 
     // Create high-importance Android notification channel
-    final android = _notifications.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _notifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android != null) {
       await android.createNotificationChannel(
         const AndroidNotificationChannel(
@@ -97,10 +108,21 @@ class NotificationService {
         const AndroidNotificationChannel(
           'general_notifications',
           'General Notifications',
-          description: 'App announcements, downloads, and system updates',
+          description: 'App announcements and system updates',
           importance: Importance.high,
           playSound: true,
           enableVibration: true,
+        ),
+      );
+      await android.createNotificationChannel(
+        const AndroidNotificationChannel(
+          downloadsChannelId,
+          downloadsChannelName,
+          description: downloadsChannelDesc,
+          importance: Importance.low,
+          playSound: false,
+          enableVibration: false,
+          showBadge: false,
         ),
       );
     }
@@ -110,8 +132,10 @@ class NotificationService {
 
   /// Checks whether notifications are allowed by the operating system.
   Future<bool> areNotificationsEnabled() async {
-    final android = _notifications.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _notifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android != null) {
       final enabled = await android.areNotificationsEnabled();
       return enabled ?? false;
@@ -121,8 +145,10 @@ class NotificationService {
 
   /// Requests notification permission on Android 13+ (API 33+).
   Future<bool> requestPermission() async {
-    final android = _notifications.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _notifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android != null) {
       final granted = await android.requestNotificationsPermission();
       return granted ?? false;
@@ -132,8 +158,10 @@ class NotificationService {
 
   /// Opens the operating system notification settings screen for this app.
   Future<void> openSettings() async {
-    final android = _notifications.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _notifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android != null) {
       await android.openAppNotificationSettings();
     }
@@ -152,8 +180,9 @@ class NotificationService {
   /// Checks whether battery optimization is ignored (set to "Unrestricted") on Android.
   Future<bool> isIgnoringBatteryOptimizations() async {
     try {
-      final isIgnoring = await _deviceChannel
-          .invokeMethod<bool>('isIgnoringBatteryOptimizations');
+      final isIgnoring = await _deviceChannel.invokeMethod<bool>(
+        'isIgnoringBatteryOptimizations',
+      );
       return isIgnoring ?? false;
     } catch (_) {
       return false;
@@ -259,6 +288,126 @@ class NotificationService {
     await _updateGroupSummary();
   }
 
+  static int _downloadNotificationId(
+    int animeId,
+    int episodeNumber,
+    String audio,
+  ) => ('${animeId}_${episodeNumber}_$audio'.hashCode & 0x7FFFFFFF);
+
+  /// Shows or updates a silent ongoing progress notification for an episode download.
+  Future<void> showDownloadProgressNotification({
+    required int animeId,
+    required String animeTitle,
+    required int episodeNumber,
+    required String audio,
+    required int progressPercent,
+  }) async {
+    await init();
+    final id = _downloadNotificationId(animeId, episodeNumber, audio);
+    final clamped = progressPercent.clamp(0, 100);
+    final androidDetails = AndroidNotificationDetails(
+      downloadsChannelId,
+      downloadsChannelName,
+      channelDescription: downloadsChannelDesc,
+      importance: Importance.low,
+      priority: Priority.low,
+      onlyAlertOnce: true,
+      ongoing: true,
+      autoCancel: false,
+      showProgress: true,
+      maxProgress: 100,
+      progress: clamped,
+      silent: true,
+      icon: '@mipmap/ic_launcher',
+      category: AndroidNotificationCategory.progress,
+    );
+
+    await _notifications.show(
+      id: id,
+      title: animeTitle,
+      body:
+          'Downloading Episode $episodeNumber (${audio.toUpperCase()}) · $clamped%',
+      notificationDetails: NotificationDetails(android: androidDetails),
+    );
+  }
+
+  /// Replaces the progress notification with a completed download alert.
+  Future<void> showDownloadCompletedNotification({
+    required int animeId,
+    required String animeTitle,
+    required int episodeNumber,
+    required String audio,
+  }) async {
+    await init();
+    final id = _downloadNotificationId(animeId, episodeNumber, audio);
+    final payload = jsonEncode({
+      'animeId': animeId,
+      'episodeNumber': episodeNumber,
+      'audio': audio,
+    });
+    const androidDetails = AndroidNotificationDetails(
+      downloadsChannelId,
+      downloadsChannelName,
+      channelDescription: downloadsChannelDesc,
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+      autoCancel: true,
+      icon: '@mipmap/ic_launcher',
+      category: AndroidNotificationCategory.status,
+    );
+
+    await _notifications.show(
+      id: id,
+      title: 'Download complete',
+      body:
+          '$animeTitle · Episode $episodeNumber (${audio.toUpperCase()}) is ready offline',
+      notificationDetails: const NotificationDetails(android: androidDetails),
+      payload: payload,
+    );
+  }
+
+  /// Replaces the progress notification with a failure alert.
+  Future<void> showDownloadFailedNotification({
+    required int animeId,
+    required String animeTitle,
+    required int episodeNumber,
+    required String audio,
+    String? errorMessage,
+  }) async {
+    await init();
+    final id = _downloadNotificationId(animeId, episodeNumber, audio);
+    const androidDetails = AndroidNotificationDetails(
+      downloadsChannelId,
+      downloadsChannelName,
+      channelDescription: downloadsChannelDesc,
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+      autoCancel: true,
+      icon: '@mipmap/ic_launcher',
+      category: AndroidNotificationCategory.error,
+    );
+
+    await _notifications.show(
+      id: id,
+      title: 'Download failed',
+      body:
+          '$animeTitle · Episode $episodeNumber${errorMessage != null ? ' ($errorMessage)' : ''}',
+      notificationDetails: const NotificationDetails(android: androidDetails),
+    );
+  }
+
+  /// Dismisses an active or paused download notification.
+  Future<void> cancelDownloadNotification({
+    required int animeId,
+    required int episodeNumber,
+    required String audio,
+  }) async {
+    await init();
+    await _notifications.cancel(
+      id: _downloadNotificationId(animeId, episodeNumber, audio),
+    );
+  }
+
   /// Notification ID reserved for app updates
   static const int updateNotificationId = 999999;
 
@@ -309,19 +458,22 @@ class NotificationService {
   /// Only posts a summary when two or more episode alerts are active in the shade,
   /// preventing generic summary collapsing when only a single anime episode arrives.
   Future<void> _updateGroupSummary() async {
-    final android = _notifications.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _notifications
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android == null) return;
 
     try {
       final active = await android.getActiveNotifications();
       // Count active notifications belonging to the episode group/channel (excluding the summary)
       final episodeNotifs = active
-              ?.where((n) =>
-                  n.id != groupSummaryId &&
-                  (n.groupKey == episodeGroupKey || n.channelId == channelId))
-              .toList() ??
-          [];
+          .where(
+            (n) =>
+                n.id != groupSummaryId &&
+                (n.groupKey == episodeGroupKey || n.channelId == channelId),
+          )
+          .toList();
 
       if (episodeNotifs.length <= 1) {
         // If there's only 0 or 1 episode notification, cancel the group summary so Android
@@ -345,7 +497,8 @@ class NotificationService {
       await _notifications.show(
         id: groupSummaryId,
         title: 'Aniways · ${episodeNotifs.length} New Episodes Ready',
-        body: '${episodeNotifs.length} anime episodes are verified and ready to stream',
+        body:
+            '${episodeNotifs.length} anime episodes are verified and ready to stream',
         notificationDetails: NotificationDetails(android: summaryDetails),
       );
     } catch (e) {
@@ -363,7 +516,10 @@ class NotificationService {
   }
 
   /// Cancels a scheduled or active notification for a specific anime episode.
-  Future<void> cancelScheduledNotification(int animeId, int episodeNumber) async {
+  Future<void> cancelScheduledNotification(
+    int animeId,
+    int episodeNumber,
+  ) async {
     final id = (animeId * 1000 + episodeNumber) & 0x7FFFFFFF;
     await _notifications.cancel(id: id);
   }

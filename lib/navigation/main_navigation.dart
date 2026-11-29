@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, SystemChannels;
+import 'package:aniways/core/network/network_utils.dart';
 import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/update/update_service.dart';
 import 'package:aniways/core/widgets/update_bottom_sheet.dart';
@@ -41,10 +42,7 @@ abstract class FullBleedScreen {}
 /// rail is visible ([context.hasSideNav] is true). Automatically responds to
 /// device rotation without hardcoding padding at push-time.
 class _RailAdaptivePadding extends StatelessWidget {
-  const _RailAdaptivePadding({
-    required this.child,
-    this.isFullBleed = false,
-  });
+  const _RailAdaptivePadding({required this.child, this.isFullBleed = false});
 
   final Widget child;
   final bool isFullBleed;
@@ -83,6 +81,7 @@ class _TabNavObserver extends NavigatorObserver {
   @override
   void didPush(Route route, Route? previousRoute) {
     super.didPush(route, previousRoute);
+    MainNavigation.trackPopupPush(route);
     if (route is PageRoute) {
       _pageStack.add(route);
       if (previousRoute != null) {
@@ -94,6 +93,7 @@ class _TabNavObserver extends NavigatorObserver {
   @override
   void didPop(Route route, Route? previousRoute) {
     super.didPop(route, previousRoute);
+    MainNavigation.trackPopupPop(route);
     if (route is PageRoute) {
       _pageStack.remove(route);
       MainNavigation.removeRouteRailTheme(route);
@@ -104,6 +104,7 @@ class _TabNavObserver extends NavigatorObserver {
   @override
   void didRemove(Route route, Route? previousRoute) {
     super.didRemove(route, previousRoute);
+    MainNavigation.trackPopupPop(route);
     if (route is PageRoute) {
       _pageStack.remove(route);
       MainNavigation.removeRouteRailTheme(route);
@@ -114,6 +115,8 @@ class _TabNavObserver extends NavigatorObserver {
   @override
   void didReplace({Route? newRoute, Route? oldRoute}) {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    if (oldRoute != null) MainNavigation.trackPopupPop(oldRoute);
+    if (newRoute != null) MainNavigation.trackPopupPush(newRoute);
     if (oldRoute is PageRoute) {
       final idx = _pageStack.indexOf(oldRoute);
       if (idx != -1) {
@@ -157,7 +160,8 @@ Future<T?> pushFullScreen<T>(
     nav = Navigator.of(context, rootNavigator: false);
   } catch (_) {
     final activeIndex = _MainNavigationState._activeState?._index ?? 0;
-    nav = _MainNavigationState._activeState?._navKeys[activeIndex].currentState ??
+    nav =
+        _MainNavigationState._activeState?._navKeys[activeIndex].currentState ??
         Navigator.of(context, rootNavigator: true);
   }
 
@@ -273,10 +277,13 @@ class MainNavigation extends StatefulWidget {
   }
 
   /// Switches to the tab at [tabIndex] (0: Home, 1: Search, 2: Library, 3: Settings).
-  static void switchToTab(int tabIndex) {
+  static void switchToTab(int tabIndex, {bool popToRoot = false}) {
     final state = _MainNavigationState._activeState;
     if (state != null && tabIndex >= 0 && tabIndex < _specs.length) {
       state._select(tabIndex);
+      if (popToRoot) {
+        state._navKeys[tabIndex].currentState?.popUntil((r) => r.isFirst);
+      }
     }
   }
 
@@ -323,6 +330,49 @@ class MainNavigation extends StatefulWidget {
 
   /// Whether the mobile bottom navigation pill is currently visible on screen.
   static final ValueNotifier<bool> navPillVisible = ValueNotifier<bool>(false);
+
+  /// Active count of detail screens showing a floating bottom `Details | Watch` pill.
+  static final ValueNotifier<int> detailsPillDepth = ValueNotifier<int>(0);
+
+  /// Anime ID currently open in `AnimeDetailsScreen` (null when not viewing details).
+  static final ValueNotifier<int?> activeAnimeDetailsId = ValueNotifier<int?>(
+    null,
+  );
+
+  /// Dynamic theme of the currently visible `AnimeDetailsScreen` (null when outside details).
+  static final ValueNotifier<ThemeData?> activeDetailsTheme =
+      ValueNotifier<ThemeData?>(null);
+
+  /// Active count of full-screen `DownloadsScreen` instances on screen.
+  static final ValueNotifier<int> downloadsScreenDepth = ValueNotifier<int>(0);
+
+  /// Whether an embedded `DownloadsScreen` is mounted inside wide `SettingsScreen`.
+  static final ValueNotifier<bool> embeddedDownloadsOpen = ValueNotifier<bool>(
+    false,
+  );
+
+  /// Currently active bottom-nav / side-rail tab index.
+  static final ValueNotifier<int> activeTabNotifier = ValueNotifier<int>(0);
+
+  /// Active count of modal popups (bottom sheets, dialogs, menus) on screen.
+  static final ValueNotifier<int> activePopupDepth = ValueNotifier<int>(0);
+
+  static void trackPopupPush(Route<dynamic> route) {
+    if (route is PopupRoute) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        activePopupDepth.value++;
+      });
+    }
+  }
+
+  static void trackPopupPop(Route<dynamic> route) {
+    if (route is PopupRoute) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final next = activePopupDepth.value - 1;
+        activePopupDepth.value = next < 0 ? 0 : next;
+      });
+    }
+  }
 
   /// Index of the currently selected tab in wide layout.
   static int get activeTabIndex =>
@@ -390,6 +440,7 @@ class _MainNavigationState extends State<MainNavigation> {
   void initState() {
     super.initState();
     _activeState = this;
+    NetworkUtils().initialize(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _updateNavPill();
       _updateRailTheme();
@@ -419,6 +470,7 @@ class _MainNavigationState extends State<MainNavigation> {
 
   @override
   void dispose() {
+    NetworkUtils().dispose();
     for (final c in _heroControllers) {
       c.dispose();
     }
@@ -440,6 +492,7 @@ class _MainNavigationState extends State<MainNavigation> {
       _index = i;
       _visited.add(i);
     });
+    MainNavigation.activeTabNotifier.value = i;
     _updateNavPill();
     _updateRailTheme();
   }
@@ -521,36 +574,39 @@ class _MainNavigationState extends State<MainNavigation> {
                                       child: HeroControllerScope(
                                         controller: _heroControllers[i],
                                         child: NavigatorPopHandler(
-                                          enabled: _index == i &&
+                                          enabled:
+                                              _index == i &&
                                               _observers[i].canPop,
                                           onPopWithResult: (_) {
-                                            _navKeys[i].currentState?.maybePop();
+                                            _navKeys[i].currentState
+                                                ?.maybePop();
                                           },
                                           child: ValueListenableBuilder<bool>(
                                             valueListenable:
                                                 MainNavigation.navPillVisible,
                                             builder:
                                                 (context, hasNavBar, child) {
-                                              return NavBarScope(
-                                                hasBottomNavBar: hasNavBar,
-                                                child: child!,
-                                              );
-                                            },
+                                                  return NavBarScope(
+                                                    hasBottomNavBar: hasNavBar,
+                                                    child: child!,
+                                                  );
+                                                },
                                             child: Navigator(
                                               key: _navKeys[i],
                                               observers: [_observers[i]],
                                               onGenerateRoute: (settings) =>
                                                   MaterialPageRoute(
-                                                settings: settings,
-                                                builder: (ctx) {
-                                                  final page = _specs[i].builder(ctx);
-                                                  // Tab 0 (Home) manages its full-bleed carousel backdrop itself.
-                                                  if (i == 0) return page;
-                                                  return _RailAdaptivePadding(
-                                                    child: page,
-                                                  );
-                                                },
-                                              ),
+                                                    settings: settings,
+                                                    builder: (ctx) {
+                                                      final page = _specs[i]
+                                                          .builder(ctx);
+                                                      // Tab 0 (Home) manages its full-bleed carousel backdrop itself.
+                                                      if (i == 0) return page;
+                                                      return _RailAdaptivePadding(
+                                                        child: page,
+                                                      );
+                                                    },
+                                                  ),
                                             ),
                                           ),
                                         ),
@@ -578,25 +634,34 @@ class _MainNavigationState extends State<MainNavigation> {
                             final activeTheme =
                                 themes[_index] ?? Theme.of(context);
                             final effectiveCs = activeTheme.colorScheme;
-                            final isRailDark = activeTheme.brightness == Brightness.dark;
+                            final isRailDark =
+                                activeTheme.brightness == Brightness.dark;
 
                             return AnimatedTheme(
                               data: activeTheme,
                               duration: const Duration(milliseconds: 250),
                               child: ClipRect(
                                 child: BackdropFilter(
-                                  filter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
+                                  filter: ImageFilter.blur(
+                                    sigmaX: 25,
+                                    sigmaY: 25,
+                                  ),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 250),
                                     decoration: BoxDecoration(
                                       color: isRailDark
-                                          ? effectiveCs.surface.withValues(alpha: 0.30)
-                                          : effectiveCs.surface.withValues(alpha: 0.35),
+                                          ? effectiveCs.surface.withValues(
+                                              alpha: 0.30,
+                                            )
+                                          : effectiveCs.surface.withValues(
+                                              alpha: 0.35,
+                                            ),
                                       border: Border(
                                         right: BorderSide(
-                                          color: effectiveCs.outlineVariant.withValues(
-                                            alpha: isRailDark ? 0.20 : 0.35,
-                                          ),
+                                          color: effectiveCs.outlineVariant
+                                              .withValues(
+                                                alpha: isRailDark ? 0.20 : 0.35,
+                                              ),
                                           width: 0.8,
                                         ),
                                       ),
@@ -604,7 +669,8 @@ class _MainNavigationState extends State<MainNavigation> {
                                     child: LayoutBuilder(
                                       builder: (context, constraints) {
                                         return SingleChildScrollView(
-                                          physics: const ClampingScrollPhysics(),
+                                          physics:
+                                              const ClampingScrollPhysics(),
                                           child: ConstrainedBox(
                                             constraints: BoxConstraints(
                                               minHeight: constraints.maxHeight,
@@ -615,32 +681,50 @@ class _MainNavigationState extends State<MainNavigation> {
                                                 minWidth: kRailWidth,
                                                 minExtendedWidth: 220,
                                                 groupAlignment: -0.2,
-                                                backgroundColor: Colors.transparent,
-                                                indicatorColor: effectiveCs.primary,
-                                                labelType: NavigationRailLabelType.all,
-                                                selectedIconTheme: IconThemeData(
-                                                  color: effectiveCs.onPrimary,
-                                                ),
-                                                unselectedIconTheme: IconThemeData(
-                                                  color: effectiveCs.onSurfaceVariant,
-                                                ),
-                                                selectedLabelTextStyle: TextStyle(
-                                                  color: effectiveCs.primary,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                                unselectedLabelTextStyle: TextStyle(
-                                                  color: effectiveCs.onSurfaceVariant,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
+                                                backgroundColor:
+                                                    Colors.transparent,
+                                                indicatorColor:
+                                                    effectiveCs.primary,
+                                                labelType:
+                                                    NavigationRailLabelType.all,
+                                                selectedIconTheme:
+                                                    IconThemeData(
+                                                      color:
+                                                          effectiveCs.onPrimary,
+                                                    ),
+                                                unselectedIconTheme:
+                                                    IconThemeData(
+                                                      color: effectiveCs
+                                                          .onSurfaceVariant,
+                                                    ),
+                                                selectedLabelTextStyle:
+                                                    TextStyle(
+                                                      color:
+                                                          effectiveCs.primary,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                unselectedLabelTextStyle:
+                                                    TextStyle(
+                                                      color: effectiveCs
+                                                          .onSurfaceVariant,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
                                                 leading: Padding(
-                                                  padding: const EdgeInsets.only(
-                                                    bottom: 20,
-                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        bottom: 20,
+                                                      ),
                                                   child: Transform.translate(
-                                                    offset: const Offset(0, -10),
+                                                    offset: const Offset(
+                                                      0,
+                                                      -10,
+                                                    ),
                                                     child: AppLogo(
                                                       size: 58,
-                                                      color: effectiveCs.primary,
+                                                      color:
+                                                          effectiveCs.primary,
                                                     ),
                                                   ),
                                                 ),
@@ -680,7 +764,8 @@ class _MainNavigationState extends State<MainNavigation> {
                 kNavBarHorizontalMargin,
                 (MediaQuery.sizeOf(context).width - 380) / 2,
               ),
-              bottom: kNavBarBottomMargin +
+              bottom:
+                  kNavBarBottomMargin +
                   MediaQuery.viewPaddingOf(context).bottom,
               child: ValueListenableBuilder<bool>(
                 valueListenable: MainNavigation.navPillVisible,
@@ -722,15 +807,11 @@ class _MainNavigationState extends State<MainNavigation> {
                     onItemSelected: _select,
                   ),
                   decoration: BoxDecoration(
-                    color: navBg.withValues(
-                      alpha: isDark ? 0.70 : 0.76,
-                    ),
+                    color: navBg.withValues(alpha: isDark ? 0.70 : 0.76),
                     borderRadius: BorderRadius.circular(50),
                     boxShadow: [
                       BoxShadow(
-                        color: primary.withValues(
-                          alpha: isDark ? 0.18 : 0.10,
-                        ),
+                        color: primary.withValues(alpha: isDark ? 0.18 : 0.10),
                         blurRadius: 18,
                         spreadRadius: 1,
                         offset: const Offset(0, 4),
@@ -789,12 +870,11 @@ class _Style2PillNavBarState extends State<Style2PillNavBar>
       duration: const Duration(milliseconds: 280),
     );
 
-    _curvedAnimation = CurvedAnimation(
-      parent: _animController,
-      curve: Curves.fastOutSlowIn,
-    )..addListener(() {
-        _currentT.value = _animTween.evaluate(_curvedAnimation);
-      });
+    _curvedAnimation =
+        CurvedAnimation(parent: _animController, curve: Curves.fastOutSlowIn)
+          ..addListener(() {
+            _currentT.value = _animTween.evaluate(_curvedAnimation);
+          });
   }
 
   @override
@@ -841,12 +921,7 @@ class _Style2PillNavBarState extends State<Style2PillNavBar>
     widget.navBarConfig.onItemSelected(index);
   }
 
-  void _onDragStart(
-    DragStartDetails details,
-    double wu,
-    double ws,
-    int count,
-  ) {
+  void _onDragStart(DragStartDetails details, double wu, double ws, int count) {
     if (count <= 1) return;
     _animController.stop();
     _isDragging = true;
@@ -859,7 +934,12 @@ class _Style2PillNavBarState extends State<Style2PillNavBar>
     _lastHapticIndex = clampedT.round().clamp(0, count - 1);
   }
 
-  void _onDragUpdate(DragUpdateDetails details, double wu, double ws, int count) {
+  void _onDragUpdate(
+    DragUpdateDetails details,
+    double wu,
+    double ws,
+    int count,
+  ) {
     if (count <= 1 || !_isDragging) return;
 
     final rawCenter = details.localPosition.dx - _dragAnchor;
@@ -969,11 +1049,13 @@ class _Style2PillNavBarState extends State<Style2PillNavBar>
   }
 
   Widget _buildItem(ItemConfig item, double activeFraction) {
-    final color = Color.lerp(
-      item.inactiveForegroundColor,
-      item.activeForegroundColor,
-      activeFraction,
-    ) ?? item.activeForegroundColor;
+    final color =
+        Color.lerp(
+          item.inactiveForegroundColor,
+          item.activeForegroundColor,
+          activeFraction,
+        ) ??
+        item.activeForegroundColor;
 
     final hasText = item.title != null && activeFraction > 0.001;
 
@@ -988,10 +1070,7 @@ class _Style2PillNavBarState extends State<Style2PillNavBar>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             IconTheme(
-              data: IconThemeData(
-                size: item.iconSize,
-                color: color,
-              ),
+              data: IconThemeData(size: item.iconSize, color: color),
               child: activeFraction >= 0.5 ? item.icon : item.inactiveIcon,
             ),
             if (hasText)
@@ -1038,87 +1117,88 @@ class _Style2PillNavBarState extends State<Style2PillNavBar>
     );
 
     final color = boxDec?.color;
-    final isTranslucent = color == null ||
-        color.a < 0.98 ||
-        boxDec?.gradient != null;
+    final isTranslucent =
+        color == null || color.a < 0.98 || boxDec?.gradient != null;
 
     final barBody = Container(
       decoration: innerDecoration,
       padding: const EdgeInsets.all(kNavBarInnerPadding),
       child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final count = widget.navBarConfig.items.length;
-                      if (count == 0) return const SizedBox.shrink();
+        builder: (context, constraints) {
+          final count = widget.navBarConfig.items.length;
+          if (count == 0) return const SizedBox.shrink();
 
-                      final availableWidth = constraints.maxWidth;
-                      const selectedRatio = 1.8;
-                      final wu = availableWidth / (count - 1 + selectedRatio);
-                      final ws = wu * selectedRatio;
+          final availableWidth = constraints.maxWidth;
+          const selectedRatio = 1.8;
+          final wu = availableWidth / (count - 1 + selectedRatio);
+          final ws = wu * selectedRatio;
 
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onHorizontalDragStart: (d) => _onDragStart(d, wu, ws, count),
-                        onHorizontalDragUpdate: (d) => _onDragUpdate(d, wu, ws, count),
-                        onHorizontalDragEnd: (d) => _onDragEnd(d, count),
-                        onHorizontalDragCancel: () => _onDragCancel(count),
-                        onTapUp: (d) => _onTapUp(d, availableWidth, wu, ws, count),
-                        child: SizedBox(
-                          height: kNavBarItemHeight,
-                          width: availableWidth,
-                          child: ValueListenableBuilder<double>(
-                            valueListenable: _currentT,
-                            builder: (context, currentT, _) {
-                              final clampedT = currentT.clamp(0.0, (count - 1).toDouble());
-                              final k = clampedT.floor();
-                              final nextK = (k + 1).clamp(0, count - 1);
-                              final alpha = (clampedT - k).clamp(0.0, 1.0);
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: (d) => _onDragStart(d, wu, ws, count),
+            onHorizontalDragUpdate: (d) => _onDragUpdate(d, wu, ws, count),
+            onHorizontalDragEnd: (d) => _onDragEnd(d, count),
+            onHorizontalDragCancel: () => _onDragCancel(count),
+            onTapUp: (d) => _onTapUp(d, availableWidth, wu, ws, count),
+            child: SizedBox(
+              height: kNavBarItemHeight,
+              width: availableWidth,
+              child: ValueListenableBuilder<double>(
+                valueListenable: _currentT,
+                builder: (context, currentT, _) {
+                  final clampedT = currentT.clamp(0.0, (count - 1).toDouble());
+                  final k = clampedT.floor();
+                  final nextK = (k + 1).clamp(0, count - 1);
+                  final alpha = (clampedT - k).clamp(0.0, 1.0);
 
-                              final pillColor = Color.lerp(
-                                widget.navBarConfig.items[k].activeBackgroundColor,
-                                widget.navBarConfig.items[nextK].activeBackgroundColor,
-                                alpha,
-                              ) ?? widget.navBarConfig.selectedItem.activeBackgroundColor;
+                  final pillColor =
+                      Color.lerp(
+                        widget.navBarConfig.items[k].activeBackgroundColor,
+                        widget.navBarConfig.items[nextK].activeBackgroundColor,
+                        alpha,
+                      ) ??
+                      widget.navBarConfig.selectedItem.activeBackgroundColor;
 
-                              final pillLeft = clampedT * wu;
+                  final pillLeft = clampedT * wu;
 
-                              return Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  // Sliding indicator pill
-                                  Positioned(
-                                    left: pillLeft,
-                                    top: 0,
-                                    bottom: 0,
-                                    width: ws,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: pillColor,
-                                        borderRadius: BorderRadius.circular(50),
-                                      ),
-                                    ),
-                                  ),
-
-                                  // Tab items (icons & labels) aligned over the pill
-                                  for (int i = 0; i < count; i++)
-                                    Positioned(
-                                      left: _getItemLeft(i, currentT, wu, ws, count),
-                                      top: 0,
-                                      bottom: 0,
-                                      width: _getItemWidth(i, currentT, wu, ws, count),
-                                      child: _buildItem(
-                                        widget.navBarConfig.items[i],
-                                        _getItemActiveFraction(i, currentT, count),
-                                      ),
-                                    ),
-                                ],
-                              );
-                            },
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // Sliding indicator pill
+                      Positioned(
+                        left: pillLeft,
+                        top: 0,
+                        bottom: 0,
+                        width: ws,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: pillColor,
+                            borderRadius: BorderRadius.circular(50),
                           ),
                         ),
-                      );
-                    },
-                  ),
-                );
+                      ),
+
+                      // Tab items (icons & labels) aligned over the pill
+                      for (int i = 0; i < count; i++)
+                        Positioned(
+                          left: _getItemLeft(i, currentT, wu, ws, count),
+                          top: 0,
+                          bottom: 0,
+                          width: _getItemWidth(i, currentT, wu, ws, count),
+                          child: _buildItem(
+                            widget.navBarConfig.items[i],
+                            _getItemActiveFraction(i, currentT, count),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          );
+        },
+      ),
+    );
 
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.2,

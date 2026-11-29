@@ -113,12 +113,32 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
 
   static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
+  bool _showProvidersTab(WatchProvider wp) =>
+      !wp.hasOfflineNetworkBlock && !(wp.isPlayingOffline && wp.hasOfflineNetworkBlock);
+
+  bool _showQualityTab(WatchProvider wp) => !wp.isPlayingOffline;
+
+  WatchSettingsCategory _sanitizeCategory(
+    WatchSettingsCategory requested,
+    WatchProvider wp,
+  ) {
+    if (requested == WatchSettingsCategory.provider &&
+        !_showProvidersTab(wp)) {
+      return WatchSettingsCategory.audio;
+    }
+    if (requested == WatchSettingsCategory.quality && !_showQualityTab(wp)) {
+      return WatchSettingsCategory.subtitles;
+    }
+    return requested;
+  }
+
   @override
   void initState() {
     super.initState();
-    _selectedCategory = widget.initialCategory;
-    if (_selectedCategory == WatchSettingsCategory.provider ||
-        widget.providerOnly) {
+    _selectedCategory = _sanitizeCategory(widget.initialCategory, widget.wp);
+    if ((_selectedCategory == WatchSettingsCategory.provider ||
+            widget.providerOnly) &&
+        _showProvidersTab(widget.wp)) {
       widget.wp.probeProvidersForCurrentAnime();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -136,9 +156,10 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
   void didUpdateWidget(covariant WatchSettingsSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialCategory != widget.initialCategory) {
-      _selectedCategory = widget.initialCategory;
+      _selectedCategory = _sanitizeCategory(widget.initialCategory, widget.wp);
       _scrollToCategory(_selectedCategory, animate: true);
-      if (_selectedCategory == WatchSettingsCategory.provider) {
+      if (_selectedCategory == WatchSettingsCategory.provider &&
+          _showProvidersTab(widget.wp)) {
         widget.wp.probeProvidersForCurrentAnime();
       }
     }
@@ -184,6 +205,9 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
         final cs = theme.colorScheme;
         final wp = widget.wp;
         final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
+        final showProviders = _showProvidersTab(wp);
+        final showQuality = _showQualityTab(wp);
+        final activeCategory = _sanitizeCategory(_selectedCategory, wp);
 
         return Material(
           color: cs.surface,
@@ -258,24 +282,26 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Row(
                       children: [
-                        _CategoryTab(
-                          key: _tabKeys[WatchSettingsCategory.provider],
-                          label: 'Providers',
-                          icon: Icons.dns_outlined,
-                          isSelected:
-                              _selectedCategory ==
-                              WatchSettingsCategory.provider,
-                          accent: widget.accent,
-                          onTap: () =>
-                              _onSelectCategory(WatchSettingsCategory.provider),
-                        ),
-                        const SizedBox(width: 8),
+                        if (showProviders) ...[
+                          _CategoryTab(
+                            key: _tabKeys[WatchSettingsCategory.provider],
+                            label: 'Providers',
+                            icon: Icons.dns_outlined,
+                            isSelected:
+                                activeCategory ==
+                                WatchSettingsCategory.provider,
+                            accent: widget.accent,
+                            onTap: () =>
+                                _onSelectCategory(WatchSettingsCategory.provider),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         _CategoryTab(
                           key: _tabKeys[WatchSettingsCategory.audio],
                           label: 'Audio',
                           icon: Icons.record_voice_over_rounded,
                           isSelected:
-                              _selectedCategory == WatchSettingsCategory.audio,
+                              activeCategory == WatchSettingsCategory.audio,
                           accent: widget.accent,
                           onTap: () =>
                               _onSelectCategory(WatchSettingsCategory.audio),
@@ -286,7 +312,7 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                           label: 'Subtitles',
                           icon: Icons.subtitles_outlined,
                           isSelected:
-                              _selectedCategory ==
+                              activeCategory ==
                               WatchSettingsCategory.subtitles,
                           accent: widget.accent,
                           onTap: () => _onSelectCategory(
@@ -294,24 +320,26 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        _CategoryTab(
-                          key: _tabKeys[WatchSettingsCategory.quality],
-                          label: 'Quality & Server',
-                          icon: Icons.hd_outlined,
-                          isSelected:
-                              _selectedCategory ==
-                              WatchSettingsCategory.quality,
-                          accent: widget.accent,
-                          onTap: () =>
-                              _onSelectCategory(WatchSettingsCategory.quality),
-                        ),
-                        const SizedBox(width: 8),
+                        if (showQuality) ...[
+                          _CategoryTab(
+                            key: _tabKeys[WatchSettingsCategory.quality],
+                            label: 'Quality & Server',
+                            icon: Icons.hd_outlined,
+                            isSelected:
+                                activeCategory ==
+                                WatchSettingsCategory.quality,
+                            accent: widget.accent,
+                            onTap: () =>
+                                _onSelectCategory(WatchSettingsCategory.quality),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         _CategoryTab(
                           key: _tabKeys[WatchSettingsCategory.speed],
                           label: 'Speed',
                           icon: Icons.speed_rounded,
                           isSelected:
-                              _selectedCategory == WatchSettingsCategory.speed,
+                              activeCategory == WatchSettingsCategory.speed,
                           accent: widget.accent,
                           onTap: () =>
                               _onSelectCategory(WatchSettingsCategory.speed),
@@ -333,7 +361,7 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                     padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad + 16),
                     child: widget.providerOnly
                         ? _buildProviderSection(wp, cs)
-                        : switch (_selectedCategory) {
+                        : switch (activeCategory) {
                             WatchSettingsCategory.audio => _buildAudioSection(
                               wp,
                               cs,
@@ -590,6 +618,8 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
   }
 
   Widget _buildAudioSection(WatchProvider wp, ColorScheme cs) {
+    final subAvailable = wp.canSwitchToSub;
+    final dubAvailable = wp.canSwitchToDub;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -616,7 +646,8 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
             children: [
               // Subtitled Option
               ListTile(
-                onTap: wp.selectedAudio == StreamAudio.sub
+                enabled: subAvailable,
+                onTap: !subAvailable || wp.selectedAudio == StreamAudio.sub
                     ? null
                     : () {
                         HapticFeedback.selectionClick();
@@ -637,7 +668,9 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                     size: 18,
                     color: wp.selectedAudio == StreamAudio.sub
                         ? widget.accent
-                        : cs.onSurfaceVariant,
+                        : (subAvailable
+                              ? cs.onSurfaceVariant
+                              : cs.outline.withValues(alpha: 0.38)),
                   ),
                 ),
                 title: Text(
@@ -648,12 +681,23 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                         : FontWeight.w600,
                     color: wp.selectedAudio == StreamAudio.sub
                         ? widget.accent
-                        : cs.onSurface,
+                        : (subAvailable
+                              ? cs.onSurface
+                              : cs.onSurface.withValues(alpha: 0.38)),
                   ),
                 ),
                 subtitle: Text(
-                  'Original audio with subtitles',
-                  style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  subAvailable
+                      ? 'Original audio with subtitles'
+                      : (wp.hasOfflineNetworkBlock
+                            ? 'Not downloaded for offline playback'
+                            : 'Not available on ${wp.activeProviderDisplayName}'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: subAvailable
+                        ? cs.onSurfaceVariant
+                        : cs.onSurface.withValues(alpha: 0.38),
+                  ),
                 ),
                 trailing: wp.selectedAudio == StreamAudio.sub
                     ? Icon(
@@ -669,8 +713,8 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
               ),
               // Dubbed Option
               ListTile(
-                enabled: wp.hasDub,
-                onTap: !wp.hasDub || wp.selectedAudio == StreamAudio.dub
+                enabled: dubAvailable,
+                onTap: !dubAvailable || wp.selectedAudio == StreamAudio.dub
                     ? null
                     : () {
                         HapticFeedback.selectionClick();
@@ -691,7 +735,7 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                     size: 18,
                     color: wp.selectedAudio == StreamAudio.dub
                         ? widget.accent
-                        : (wp.hasDub
+                        : (dubAvailable
                               ? cs.onSurfaceVariant
                               : cs.outline.withValues(alpha: 0.38)),
                   ),
@@ -704,18 +748,20 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                         : FontWeight.w600,
                     color: wp.selectedAudio == StreamAudio.dub
                         ? widget.accent
-                        : (wp.hasDub
+                        : (dubAvailable
                               ? cs.onSurface
                               : cs.onSurface.withValues(alpha: 0.38)),
                   ),
                 ),
                 subtitle: Text(
-                  wp.hasDub
+                  dubAvailable
                       ? 'Dubbed voiceover track'
-                      : 'Not available on ${wp.activeProviderDisplayName}',
+                      : (wp.hasOfflineNetworkBlock
+                            ? 'Not downloaded for offline playback'
+                            : 'Not available on ${wp.activeProviderDisplayName}'),
                   style: TextStyle(
                     fontSize: 11,
-                    color: wp.hasDub
+                    color: dubAvailable
                         ? cs.onSurfaceVariant
                         : cs.onSurface.withValues(alpha: 0.38),
                   ),
@@ -781,10 +827,7 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                     final String subtitleText;
                     final Color statusColor;
 
-                    if (!isOnline) {
-                      subtitleText = 'Offline';
-                      statusColor = const Color(0xFFF44336);
-                    } else if (probed != null) {
+                    if (probed != null) {
                       final hasSub = probed.hasSub;
                       final hasDub = probed.hasDub;
                       if (!hasSub && !hasDub) {
@@ -794,12 +837,17 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                         final parts = <String>[];
                         if (hasSub) parts.add('SUB (${probed.sub.length})');
                         if (hasDub) parts.add('DUB (${probed.dub.length})');
-                        if (provider.latencyMs != null) {
+                        if (wp.isOfflineMode) {
+                          parts.add('Offline');
+                        } else if (provider.latencyMs != null) {
                           parts.add('${provider.latencyMs}ms');
                         }
                         subtitleText = parts.join(' · ');
                         statusColor = const Color(0xFF4CAF50);
                       }
+                    } else if (!isOnline) {
+                      subtitleText = 'Offline';
+                      statusColor = const Color(0xFFF44336);
                     } else if (isProbing) {
                       subtitleText = 'Checking availability...';
                       statusColor = const Color(0xFFFFB300);
@@ -816,7 +864,7 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                       statusColor = const Color(0xFF4CAF50);
                     }
 
-                    final isEnabled = isOnline;
+                    final isEnabled = isOnline || probed != null;
 
                     return ListTile(
                       enabled: isEnabled,

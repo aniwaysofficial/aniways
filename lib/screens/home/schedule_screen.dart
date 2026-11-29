@@ -9,6 +9,7 @@ import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/scroll/app_scroll.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
+import 'package:aniways/core/widgets/aniways_refresh_indicator.dart';
 import 'package:aniways/core/widgets/one_ui_scroll_view.dart';
 import 'package:aniways/models/anime_media.dart';
 import 'package:aniways/providers/anime_lists.dart';
@@ -247,7 +248,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
     );
 
     return Scaffold(
-      body: RefreshIndicator(
+      body: AniwaysRefreshIndicator(
         onRefresh: () => _load(refresh: true),
         notificationPredicate: (n) {
           if (n.metrics.axis != Axis.vertical) return false;

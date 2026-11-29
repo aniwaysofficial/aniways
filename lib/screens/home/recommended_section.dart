@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:aniways/core/database/repositories/collection_repository.dart';
 import 'package:aniways/core/network/anilist_service.dart';
+import 'package:aniways/core/network/network_utils.dart';
 import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
@@ -69,11 +73,11 @@ class RecommendedSectionState extends State<RecommendedSection> {
 
   void _listenToCompletedChanges() {
     _completedSubscription = CollectionRepository.instance
-        .watchCollectionAnimeIds('completed')
-        .listen((completedIds) {
-          if (!mounted || _items.isEmpty || completedIds.isEmpty) return;
+        .watchExcludedRecommendationIds()
+        .listen((excludedIds) {
+          if (!mounted || _items.isEmpty || excludedIds.isEmpty) return;
           final filtered = _items
-              .where((anime) => !completedIds.contains(anime.id))
+              .where((anime) => !excludedIds.contains(anime.id))
               .toList();
           if (filtered.length != _items.length) {
             setState(() {
@@ -83,10 +87,60 @@ class RecommendedSectionState extends State<RecommendedSection> {
         });
   }
 
-  /// Reloads recommendations (called on pull-to-refresh).
-  Future<void> reload() => _loadRecommendations();
+  static const Duration _cacheTtl = Duration(days: 3);
 
-  Future<void> _loadRecommendations() async {
+  Future<File?> _cacheFile() async {
+    try {
+      final dir = await getTemporaryDirectory();
+      return File('${dir.path}${Platform.pathSeparator}recommendations_cache.json');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({List<AnimeMedia> items, String seedSig, DateTime cachedAt})?>
+  _readCache() async {
+    try {
+      final file = await _cacheFile();
+      if (file == null || !await file.exists()) return null;
+      final decoded = json.decode(await file.readAsString());
+      if (decoded is! Map<String, dynamic>) return null;
+      final cachedAtMs = (decoded['cachedAtMs'] as num?)?.toInt();
+      final seedSig = decoded['seedSignature'] as String? ?? '';
+      final rawItems = (decoded['items'] as List?) ?? const [];
+      if (cachedAtMs == null) return null;
+      final items = rawItems
+          .whereType<Map>()
+          .map((m) => AnimeMedia.fromJson(Map<String, dynamic>.from(m)))
+          .toList(growable: false);
+      return (
+        items: items,
+        seedSig: seedSig,
+        cachedAt: DateTime.fromMillisecondsSinceEpoch(cachedAtMs),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCache(List<AnimeMedia> items, String seedSig) async {
+    try {
+      final file = await _cacheFile();
+      if (file == null) return;
+      await file.writeAsString(
+        json.encode({
+          'seedSignature': seedSig,
+          'cachedAtMs': DateTime.now().millisecondsSinceEpoch,
+          'items': items.map((e) => e.toJson()).toList(growable: false),
+        }),
+      );
+    } catch (_) {}
+  }
+
+  /// Reloads recommendations (called on pull-to-refresh).
+  Future<void> reload() => _loadRecommendations(forceRefresh: true);
+
+  Future<void> _loadRecommendations({bool forceRefresh = false}) async {
     List<int> favorites = const [];
     List<int> watching = const [];
     Set<int> excludedIds = const {};
@@ -126,10 +180,39 @@ class RecommendedSectionState extends State<RecommendedSection> {
       return;
     }
 
+    final seedSig = seedIds.take(8).join(',');
+
+    // Serve from 3-day disk cache immediately unless force-refreshing
+    if (!forceRefresh && _items.isEmpty) {
+      final cached = await _readCache();
+      if (cached != null && cached.items.isNotEmpty) {
+        final filtered = cached.items
+            .where((a) => !excludedIds.contains(a.id))
+            .toList(growable: false);
+        if (filtered.isNotEmpty && mounted) {
+          setState(() {
+            _hasSeeds = true;
+            _items = filtered;
+            _isLoading = false;
+            _hasError = false;
+          });
+          final isFresh =
+              DateTime.now().difference(cached.cachedAt) < _cacheTtl;
+          if (isFresh &&
+              cached.seedSig == seedSig &&
+              filtered.length >= 8) {
+            return;
+          }
+        }
+      }
+    }
+
     if (mounted) {
       setState(() {
         _hasSeeds = true;
-        _isLoading = true;
+        if (_items.isEmpty) {
+          _isLoading = true;
+        }
       });
     }
 
@@ -137,20 +220,37 @@ class RecommendedSectionState extends State<RecommendedSection> {
       final results = await _api.recommendationsForAnime(
         animeIds: seedIds,
         excludedIds: excludedIds,
+        genres: _prefs.onboardingFavoriteGenres,
         limit: 20,
       );
       if (mounted) {
-        setState(() {
-          _items = results;
-          _isLoading = false;
-          _hasError = false;
-        });
+        if (results.isEmpty && _items.isNotEmpty) {
+          setState(() {
+            _isLoading = false;
+          });
+        } else if (results.isEmpty && !NetworkUtils().hasInternet) {
+          setState(() {
+            _isLoading = false;
+            _hasError = true;
+          });
+        } else {
+          if (results.isNotEmpty) {
+            unawaited(_writeCache(results, seedSig));
+          }
+          setState(() {
+            _items = results;
+            _isLoading = false;
+            _hasError = false;
+          });
+        }
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _hasError = true;
+          if (_items.isEmpty) {
+            _hasError = true;
+          }
         });
       }
     }
@@ -305,14 +405,16 @@ class RecommendedSectionState extends State<RecommendedSection> {
                     itemBuilder: (_, _) => AnimeCardSkeleton(width: cardWidth),
                   )
                 : _hasError && _items.isEmpty
-                ? Center(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        setState(() => _isLoading = true);
-                        _loadRecommendations();
-                      },
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                      label: const Text('Retry Recommendations'),
+                ? Padding(
+                    padding: EdgeInsets.symmetric(horizontal: inset),
+                    child: Center(
+                      child: ErrorCard(
+                        message: "Couldn't load recommendations.",
+                        onRetry: () {
+                          setState(() => _isLoading = true);
+                          _loadRecommendations();
+                        },
+                      ),
                     ),
                   )
                 : ListView.separated(

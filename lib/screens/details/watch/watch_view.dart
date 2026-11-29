@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -9,8 +10,13 @@ import 'package:aniways/core/helpers.dart';
 import 'package:aniways/core/network/anilist_service.dart';
 import 'package:aniways/core/network/extractor_service.dart';
 import 'package:aniways/core/responsive.dart';
+import 'package:aniways/core/database/repositories/download_repository.dart';
+import 'package:aniways/core/services/download_manager.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
+import 'package:aniways/core/widgets/aniways_loading_indicator.dart';
+import 'package:aniways/core/widgets/aniways_snackbar.dart';
+import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 import 'package:aniways/models/anime_details.dart';
 import 'package:aniways/models/anime_media.dart';
 import 'package:aniways/navigation/main_navigation.dart' show pushFullScreen;
@@ -259,7 +265,7 @@ class _MobilePinnedLayout extends StatelessWidget {
   }
 
   Widget _buildEpisodeBody(BuildContext context, ColorScheme cs) {
-    if (wp.state == WatchState.loading) {
+    if (wp.state == WatchState.loading || wp.state == WatchState.idle) {
       return ListView(
         padding: EdgeInsets.fromLTRB(16, 6, 16, bottom + 24),
         children: const [
@@ -574,7 +580,7 @@ class _HeroPreviewCard extends StatelessWidget {
         (wp.episodes.isNotEmpty ? wp.episodes.first : null);
     if (ep == null) return;
 
-    wp.playEpisode(ep, accent: accent);
+    wp.playEpisode(ep, accent: accent, context: context);
     await AnimePlayerScreen.open(context, wp, anime: anime, accent: accent);
     if (context.mounted) {
       await wp.refreshWatchState();
@@ -589,9 +595,11 @@ class _HeroPreviewCard extends StatelessWidget {
     final bgImage = ep?.image ?? anime.bannerUrl ?? anime.coverUrl;
     final isPlaying = wp.state == WatchState.playing;
     final isLoadingStream = wp.state == WatchState.loadingStream;
-    final isLoadingEpisodes = wp.state == WatchState.loading;
+    final isLoadingEpisodes =
+        wp.state == WatchState.loading || wp.state == WatchState.idle;
     final isEpisodesError = wp.state == WatchState.error && wp.episodes.isEmpty;
     final isNoExtensions = wp.state == WatchState.noExtensions;
+    final isUpcoming = wp.state == WatchState.upcoming;
     final watchedPercent = ep != null ? wp.watchedPercentages[ep.number] : null;
     final epProgress = ep != null ? wp.episodeProgressMap[ep.number] : null;
     final hasProgress = epProgress != null &&
@@ -623,6 +631,8 @@ class _HeroPreviewCard extends StatelessWidget {
       buttonLabel = !wp.hasExtensionsInstalled
           ? 'Install Extensions'
           : 'Enable Extensions';
+    } else if (isUpcoming) {
+      buttonLabel = 'Coming Soon';
     } else {
       buttonLabel = 'Play Now';
     }
@@ -676,14 +686,11 @@ class _HeroPreviewCard extends StatelessWidget {
 
             Center(
               child: isLoadingEpisodes
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        strokeCap: StrokeCap.round,
-                        valueColor: AlwaysStoppedAnimation<Color>(accent),
-                      ),
+                  ? AniwaysLoadingIndicator(
+                      contained: true,
+                      size: 46,
+                      color: onAccent,
+                      containerColor: accent,
                     )
                   : Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -711,16 +718,11 @@ class _HeroPreviewCard extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (isLoadingStream) ...[
-                                  SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 3,
-                                      strokeCap: StrokeCap.round,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        onAccent,
-                                      ),
-                                    ),
+                                  M3EProgressIndicator.circularWavy(
+                                    size: 16,
+                                    strokeWidth: 2.2,
+                                    color: onAccent,
+                                    showTrack: false,
                                   ),
                                   const SizedBox(width: 8),
                                   Flexible(
@@ -747,6 +749,26 @@ class _HeroPreviewCard extends StatelessWidget {
                                     size: 19,
                                   ),
                                   const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      buttonLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: onAccent,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                  ),
+                                ] else if (isUpcoming) ...[
+                                  Icon(
+                                    Icons.schedule_rounded,
+                                    color: onAccent,
+                                    size: 19,
+                                  ),
+                                  const SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
                                       buttonLabel,
@@ -895,10 +917,13 @@ class _FilterToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      child: Row(
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
         children: [
           // ── Sub / Dub Segmented Pill (only shown when both audios are available) ──
           if (wp.hasSub && wp.hasDub) ...[
@@ -944,6 +969,17 @@ class _FilterToolbar extends StatelessWidget {
             ),
 
           const SizedBox(width: 8),
+
+          // ── Download Pill ──
+          if (wp.allEpisodesForAudio.isNotEmpty) ...[
+            _ActionPill(
+              icon: Icons.download_rounded,
+              label: 'Download',
+              accent: accent,
+              onTap: () => _showBatchDownloadSheet(context, wp, accent),
+            ),
+            const SizedBox(width: 8),
+          ],
 
           // ── Sort Order Toggle (1->N vs N->1) ──
           IconButton(
@@ -1010,6 +1046,220 @@ class _FilterToolbar extends StatelessWidget {
           ),
         ],
       ),
+      ),
+    );
+  }
+  Future<void> _showBatchDownloadSheet(
+    BuildContext context,
+    WatchProvider wp,
+    Color accent,
+  ) async {
+    final anime = wp.anime;
+    if (anime == null) return;
+    HapticFeedback.selectionClick();
+
+    final existingRows =
+        await DownloadRepository.instance.getAnimeDownloadRows(anime.id);
+    if (!context.mounted) return;
+
+    final currentAudio = wp.selectedAudio.name;
+    final currentAudioRows =
+        existingRows.where((r) => r.audio == currentAudio).toList();
+    bool isTaken(String status) =>
+        status == DownloadStatus.completed ||
+        status == DownloadStatus.downloading ||
+        status == DownloadStatus.queued;
+
+    final takenAnyAudio = <int>{};
+    final takenCurrentAudio = <int>{};
+    final otherAudioLabel = <int, String>{};
+
+    for (final row in existingRows) {
+      if (!isTaken(row.status)) continue;
+      takenAnyAudio.add(row.episodeNumber);
+      if (row.audio == currentAudio) {
+        takenCurrentAudio.add(row.episodeNumber);
+      } else {
+        otherAudioLabel[row.episodeNumber] = row.audio.toUpperCase();
+      }
+    }
+
+    final allEps = wp.allEpisodesForAudio;
+    final remainingUnwatched = allEps.where((e) {
+      final p = wp.watchedPercentages[e.number];
+      final isWatched = p != null && p >= 0.90;
+      return !isWatched && !takenAnyAudio.contains(e.number);
+    }).toList();
+    final nextThree = remainingUnwatched.take(3).toList();
+
+    final currentEp = wp.currentEpisode;
+    final EpisodeItem? targetEp;
+    final String targetSubtitle;
+    if (currentEp != null && !takenAnyAudio.contains(currentEp.number)) {
+      targetEp = currentEp;
+      targetSubtitle = 'Currently selected episode';
+    } else if (remainingUnwatched.isNotEmpty) {
+      targetEp = remainingUnwatched.first;
+      targetSubtitle = currentEp != null
+          ? 'Episode ${currentEp.number} already downloaded · Next available'
+          : 'Next episode to download';
+    } else if (currentEp != null &&
+        !takenCurrentAudio.contains(currentEp.number) &&
+        otherAudioLabel.containsKey(currentEp.number)) {
+      targetEp = currentEp;
+      targetSubtitle =
+          'Already downloaded in ${otherAudioLabel[currentEp.number]} · Tap for ${currentAudio.toUpperCase()}';
+    } else {
+      targetEp = null;
+      targetSubtitle = '';
+    }
+
+    await showOneUiBottomSheet<void>(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const OneUiDragHandle(margin: EdgeInsets.only(bottom: 14)),
+                Text(
+                  'Download Episodes',
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Audio: ${currentAudio.toUpperCase()} · Skips already downloaded episodes',
+                  style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 14),
+                if (targetEp == null && remainingUnwatched.isEmpty)
+                  ListTile(
+                    leading: Icon(Icons.download_done_rounded, color: accent),
+                    title: const Text('All caught up'),
+                    subtitle: const Text(
+                      'All unwatched episodes are already downloaded or queued.',
+                    ),
+                  ),
+                if (targetEp != null)
+                  ListTile(
+                    leading: Icon(Icons.download_rounded, color: accent),
+                    title: Text('Download Episode ${targetEp.number}'),
+                    subtitle: Text(targetSubtitle),
+                    onTap: () async {
+                      final epToQueue = targetEp!;
+                      Navigator.of(ctx).pop();
+                      await DownloadManager.instance.enqueueEpisode(
+                        anime: anime,
+                        episodeNumber: epToQueue.number,
+                        audio: currentAudio,
+                        episodeTitle: epToQueue.title,
+                        episodeThumbnail: epToQueue.image,
+                        preferredProviderId: wp.selectedProviderId,
+                        episodeIdHint: epToQueue.id,
+                      );
+                      if (context.mounted) {
+                        AniwaysSnackBar.show(
+                          context,
+                          message:
+                              'Queued Episode ${epToQueue.number} for download',
+                          icon: Icons.download_rounded,
+                          customAccent: accent,
+                        );
+                      }
+                    },
+                  ),
+                if (nextThree.isNotEmpty)
+                  ListTile(
+                    leading: Icon(Icons.playlist_add_rounded, color: accent),
+                    title: Text('Next ${nextThree.length} unwatched'),
+                    subtitle: Text(
+                      'Episodes ${nextThree.map((e) => e.number).join(', ')}',
+                    ),
+                    onTap: () async {
+                      Navigator.of(ctx).pop();
+                      await DownloadManager.instance.enqueueBatch(
+                        anime: anime,
+                        episodes: nextThree,
+                        audio: currentAudio,
+                        preferredProviderId: wp.selectedProviderId,
+                      );
+                      if (context.mounted) {
+                        AniwaysSnackBar.show(
+                          context,
+                          message:
+                              'Queued ${nextThree.length} episodes for download',
+                          icon: Icons.download_rounded,
+                          customAccent: accent,
+                        );
+                      }
+                    },
+                  ),
+                if (remainingUnwatched.isNotEmpty)
+                  ListTile(
+                    leading: Icon(Icons.download_for_offline_outlined, color: accent),
+                    title: Text('All remaining (${remainingUnwatched.length})'),
+                    subtitle: const Text('Downloads sequentially in background'),
+                    onTap: () async {
+                      Navigator.of(ctx).pop();
+                      await DownloadManager.instance.enqueueBatch(
+                        anime: anime,
+                        episodes: remainingUnwatched,
+                        audio: currentAudio,
+                        preferredProviderId: wp.selectedProviderId,
+                      );
+                      if (context.mounted) {
+                        AniwaysSnackBar.show(
+                          context,
+                          message:
+                              'Queued ${remainingUnwatched.length} episodes for download',
+                          icon: Icons.download_rounded,
+                          customAccent: accent,
+                        );
+                      }
+                    },
+                  ),
+                if (currentAudioRows.isNotEmpty) ...[
+                  const Divider(height: 16),
+                  ListTile(
+                    leading: Icon(Icons.delete_sweep_outlined, color: cs.error),
+                    title: Text(
+                      'Remove all ${currentAudio.toUpperCase()} downloads (${currentAudioRows.length})',
+                      style: TextStyle(color: cs.error),
+                    ),
+                    subtitle: const Text(
+                      'Delete all offline episodes for this audio',
+                    ),
+                    onTap: () async {
+                      Navigator.of(ctx).pop();
+                      await DownloadManager.instance.deleteEpisodesDownloads(
+                        anime.id,
+                        currentAudioRows.map((r) => r.episodeNumber),
+                        currentAudio,
+                      );
+                      if (context.mounted) {
+                        AniwaysSnackBar.show(
+                          context,
+                          message:
+                              'Removed all ${currentAudioRows.length} ${currentAudio.toUpperCase()} downloads',
+                          icon: Icons.delete_sweep_outlined,
+                          customAccent: accent,
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

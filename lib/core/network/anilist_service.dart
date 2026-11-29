@@ -238,6 +238,58 @@ query ($id: Int) {
 }
 ''';
 
+const _characterAndStaffQuery = r'''
+query CharacterAndStaff($characterId: Int!, $staffId: Int, $includeStaff: Boolean!) {
+  Character(id: $characterId) {
+    id
+    name { full native alternative }
+    image { large }
+    description
+    gender
+    age
+    bloodType
+    dateOfBirth { year month day }
+    favourites
+    media(sort: POPULARITY_DESC, type: ANIME, page: 1, perPage: 25) {
+      edges {
+        characterRole
+        node {
+          ...MediaCard
+        }
+      }
+    }
+  }
+  Staff(id: $staffId) @include(if: $includeStaff) {
+    id
+    name { full native alternative }
+    image { large }
+    description
+    languageV2
+    homeTown
+    gender
+    age
+    bloodType
+    dateOfBirth { year month day }
+    yearsActive
+    favourites
+    characterMedia(sort: POPULARITY_DESC, page: 1, perPage: 25) {
+      edges {
+        characterRole
+        characters {
+          id
+          name { full }
+          image { large }
+        }
+        node {
+          ...MediaCard
+        }
+      }
+    }
+  }
+}
+''' +
+    _mediaCardFragment;
+
 const _mediaRecommendationsQuery = r'''
 query ($id: Int) {
   Media(id: $id, type: ANIME) {
@@ -735,6 +787,23 @@ class AnilistService {
     return (data['Media'] as Map).cast<String, dynamic>();
   }
 
+  /// Fetches full AniList profile, bio, and anime appearances for a character
+  /// and (optionally) their voice actor (`staffId`).
+  Future<Map<String, dynamic>> characterAndStaff({
+    required int characterId,
+    int? staffId,
+  }) async {
+    return _query(
+      _characterAndStaffQuery,
+      variables: {
+        'characterId': characterId,
+        'staffId': staffId ?? 0,
+        'includeStaff': staffId != null && staffId > 0,
+      },
+      cache: _always(CachePolicy.detailsOther),
+    );
+  }
+
   /// Fetches raw recommendation nodes for a single media ID.
   Future<List<Map<String, dynamic>>> _fetchRecommendationsForMedia(int id) async {
     try {
@@ -784,9 +853,11 @@ class AnilistService {
       seedsToQuery.map((id) => _fetchRecommendationsForMedia(id)),
     );
 
+    final preferredGenres = genres.map((g) => g.toLowerCase()).toSet();
     final candidateMap = <int, AnimeMedia>{};
     final candidateScores = <int, double>{};
     final seedCount = <int, int>{};
+    final primarySeed = <int, int>{};
 
     for (int seedIndex = 0; seedIndex < seedsToQuery.length; seedIndex++) {
       final nodes = recsPerSeed[seedIndex];
@@ -807,21 +878,25 @@ class AnilistService {
         // Skip negative or zero-voted recommendations
         if (rating <= 0) continue;
 
-        final averageScore = (recMediaMap['averageScore'] as num?)?.toDouble() ?? 0.0;
+        final averageScore =
+            (recMediaMap['averageScore'] as num?)?.toDouble() ?? 0.0;
         // Filter out low quality shows if scored
         if (averageScore > 0 && averageScore < 60) continue;
 
         if (!candidateMap.containsKey(id)) {
           try {
-            candidateMap[id] = AnimeMedia.fromJson(recMediaMap.cast<String, dynamic>());
+            candidateMap[id] = AnimeMedia.fromJson(
+              recMediaMap.cast<String, dynamic>(),
+            );
+            primarySeed[id] = seedIndex;
           } catch (_) {
             continue;
           }
         }
 
-        // Base score:
-        // Capped community upvotes plus average score contribution
-        final double voteScore = math.min(100.0, rating.toDouble()) * 1.5;
+        // Sublinear vote curve so mega-popular staples don't drown out niche matches
+        final clampedRating = math.min(250.0, rating.toDouble());
+        final double voteScore = math.sqrt(clampedRating) * 14.0;
         final double qualityScore = averageScore * 1.2;
         final double weightedScore = (voteScore + qualityScore) * seedWeight;
 
@@ -832,19 +907,59 @@ class AnilistService {
 
     if (candidateMap.isEmpty) return const [];
 
-    // Sort by final score with collaborative filtering overlap boost
+    // Apply genre affinity bonus once per candidate
+    if (preferredGenres.isNotEmpty) {
+      for (final entry in candidateMap.entries) {
+        final matches = entry.value.genres
+            .where((g) => preferredGenres.contains(g.toLowerCase()))
+            .length;
+        if (matches > 0) {
+          final bonus = math.min(3, matches) * 18.0;
+          candidateScores[entry.key] =
+              (candidateScores[entry.key] ?? 0.0) + bonus;
+        }
+      }
+    }
+
+    // Sort by final score with balanced collaborative overlap boost
     final rankedEntries = candidateMap.entries.toList()
       ..sort((a, b) {
         final countA = seedCount[a.key] ?? 1;
         final countB = seedCount[b.key] ?? 1;
 
-        final scoreA = (candidateScores[a.key] ?? 0.0) + ((countA - 1) * 200.0);
-        final scoreB = (candidateScores[b.key] ?? 0.0) + ((countB - 1) * 200.0);
+        final scoreA = (candidateScores[a.key] ?? 0.0) + ((countA - 1) * 140.0);
+        final scoreB = (candidateScores[b.key] ?? 0.0) + ((countB - 1) * 140.0);
 
         return scoreB.compareTo(scoreA);
       });
 
-    return rankedEntries.take(limit).map((e) => e.value).toList();
+    // Enforce per-seed diversity cap for single-seed items so one seed cannot dominate
+    const maxSingleSeedPerSource = 5;
+    final singleSeedCounts = <int, int>{};
+    final result = <AnimeMedia>[];
+    final deferred = <AnimeMedia>[];
+
+    for (final entry in rankedEntries) {
+      final id = entry.key;
+      final count = seedCount[id] ?? 1;
+      if (count == 1) {
+        final src = primarySeed[id] ?? 0;
+        final used = singleSeedCounts[src] ?? 0;
+        if (used >= maxSingleSeedPerSource) {
+          deferred.add(entry.value);
+          continue;
+        }
+        singleSeedCounts[src] = used + 1;
+      }
+      result.add(entry.value);
+      if (result.length >= limit) break;
+    }
+
+    if (result.length < limit && deferred.isNotEmpty) {
+      result.addAll(deferred.take(limit - result.length));
+    }
+
+    return result;
   }
 
   // ── Airing schedule ─────────────────────────────────────────────────

@@ -1,7 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:aniways/core/database/app_database.dart';
+import 'package:aniways/core/database/repositories/download_repository.dart';
 import 'package:aniways/core/network/extractor_service.dart';
+import 'package:aniways/core/services/download_manager.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
 import 'package:aniways/core/widgets/aniways_snackbar.dart';
 import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
@@ -23,6 +26,7 @@ Future<void> showEpisodeWatchOptionsSheet(
 }) async {
   await showOneUiBottomSheet<void>(
     context: context,
+    useRootNavigator: false,
     builder: (ctx) => _EpisodeWatchOptionsContent(
       episode: episode,
       watchProvider: watchProvider,
@@ -82,7 +86,7 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
     final thumbUrl = episode.image ?? anime.bannerUrl ?? anime.coverUrl;
 
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -197,25 +201,14 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              'EPISODE ${episode.number}',
-                              style: TextStyle(
-                                color: accent,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 11,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                            const Spacer(),
-                            if (isCompleted)
-                              Icon(
-                                Icons.check_circle_rounded,
-                                color: Colors.green.shade400,
-                                size: 16,
-                              ),
-                          ],
+                        Text(
+                          'EPISODE ${episode.number}',
+                          style: TextStyle(
+                            color: accent,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11,
+                            letterSpacing: 0.8,
+                          ),
                         ),
                         const SizedBox(height: 3),
                         Text(
@@ -239,6 +232,295 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
             ),
 
             const SizedBox(height: 16),
+
+            // ── Offline Download Action ──
+            StreamBuilder<Map<int, Map<String, DownloadedEpisode>>>(
+              stream: DownloadRepository.instance.watchAnimeAllDownloads(
+                anime.id,
+              ),
+              builder: (context, dlSnap) {
+                final allDownloads =
+                    dlSnap.data ??
+                    const <int, Map<String, DownloadedEpisode>>{};
+                final downloads = <int, DownloadedEpisode>{
+                  for (final entry in allDownloads.entries)
+                    if (entry.value[episode.audio.name] != null)
+                      entry.key: entry.value[episode.audio.name]!,
+                };
+                final dl = downloads[episode.number];
+                final otherAudio = episode.audio.name == 'sub' ? 'dub' : 'sub';
+                final otherAudioLabel = otherAudio.toUpperCase();
+                final otherDl = allDownloads[episode.number]?[otherAudio];
+                final hasOtherAudioCompleted =
+                    otherDl?.status == DownloadStatus.completed;
+                final status = dl?.status;
+                final isCompleted = status == DownloadStatus.completed;
+                final isActive =
+                    status == DownloadStatus.downloading ||
+                    status == DownloadStatus.queued;
+                final audioLabel = episode.audio.name.toUpperCase();
+                final upToEps = downloads.keys
+                    .where((n) => n <= episode.number)
+                    .toList();
+                final showRemoveUpTo =
+                    episode.number > 1 && dl != null && upToEps.length > 1;
+
+                Widget buildOtherAudioDeleteAction() {
+                  if (!hasOtherAudioCompleted) return const SizedBox.shrink();
+                  final otherProv = otherDl?.providerId;
+                  final otherSubtitle =
+                      (otherProv != null && otherProv.isNotEmpty)
+                      ? 'Downloaded ($otherAudioLabel · via $otherProv)'
+                      : 'Downloaded ($otherAudioLabel)';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: _ActionTile(
+                      icon: Icons.delete_outline_rounded,
+                      iconColor: cs.error,
+                      iconBgColor: cs.error.withValues(
+                        alpha: isDark ? 0.14 : 0.08,
+                      ),
+                      title: 'Delete offline $otherAudioLabel episode',
+                      subtitle: otherSubtitle,
+                      onTap: () async {
+                        HapticFeedback.mediumImpact();
+                        Navigator.of(context).pop();
+                        await DownloadManager.instance.cancelAndDeleteDownload(
+                          anime.id,
+                          episode.number,
+                          otherAudio,
+                        );
+                        if (context.mounted) {
+                          AniwaysSnackBar.show(
+                            context,
+                            message:
+                                'Removed offline $otherAudioLabel Episode ${episode.number}',
+                            icon: Icons.delete_outline_rounded,
+                            customAccent: accent,
+                          );
+                        }
+                      },
+                    ),
+                  );
+                }
+
+                Widget buildBatchDeleteActions() {
+                  if (!showRemoveUpTo && !hasOtherAudioCompleted) {
+                    return const SizedBox.shrink();
+                  }
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      buildOtherAudioDeleteAction(),
+                      if (showRemoveUpTo)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _ActionTile(
+                            icon: Icons.delete_sweep_outlined,
+                            iconColor: cs.error,
+                            iconBgColor: cs.error.withValues(
+                              alpha: isDark ? 0.18 : 0.12,
+                            ),
+                            title: 'Remove downloads 1–${episode.number}',
+                            subtitle:
+                                'Delete ${upToEps.length} $audioLabel ${upToEps.length == 1 ? 'episode' : 'episodes'} up to #${episode.number}',
+                            onTap: () async {
+                              HapticFeedback.mediumImpact();
+                              Navigator.of(context).pop();
+                              await DownloadManager.instance
+                                  .deleteEpisodesDownloads(
+                                    anime.id,
+                                    upToEps,
+                                    episode.audio.name,
+                                  );
+                              if (context.mounted) {
+                                AniwaysSnackBar.show(
+                                  context,
+                                  message:
+                                      'Removed ${upToEps.length} offline ${upToEps.length == 1 ? 'episode' : 'episodes'} (1–${episode.number})',
+                                  icon: Icons.delete_sweep_outlined,
+                                  customAccent: accent,
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                    ],
+                  );
+                }
+
+                if (isCompleted) {
+                  final dlProvider = dl?.providerId;
+                  final isDifferentProvider =
+                      dlProvider != null &&
+                      dlProvider.isNotEmpty &&
+                      dlProvider != watchProvider.selectedProviderId;
+                  final dlSubtitle =
+                      (dlProvider != null && dlProvider.isNotEmpty)
+                      ? 'Downloaded ($audioLabel · via $dlProvider)'
+                      : 'Downloaded ($audioLabel)';
+
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isDifferentProvider)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _ActionTile(
+                            icon: Icons.sync_rounded,
+                            iconColor: accent,
+                            iconBgColor: accent.withValues(
+                              alpha: isDark ? 0.18 : 0.12,
+                            ),
+                            title:
+                                'Re-download from ${watchProvider.selectedProviderId}',
+                            subtitle:
+                                'Replace $dlProvider offline copy with ${watchProvider.selectedProviderId}',
+                            onTap: () async {
+                              HapticFeedback.mediumImpact();
+                              Navigator.of(context).pop();
+                              await DownloadManager.instance
+                                  .cancelAndDeleteDownload(
+                                    anime.id,
+                                    episode.number,
+                                    episode.audio.name,
+                                  );
+                              await DownloadManager.instance.enqueueEpisode(
+                                anime: anime,
+                                episodeNumber: episode.number,
+                                audio: episode.audio.name,
+                                episodeTitle: episode.title,
+                                episodeThumbnail: episode.image,
+                                preferredProviderId:
+                                    watchProvider.selectedProviderId,
+                                episodeIdHint: episode.id,
+                              );
+                              if (context.mounted) {
+                                AniwaysSnackBar.show(
+                                  context,
+                                  message:
+                                      'Re-downloading Episode ${episode.number} from ${watchProvider.selectedProviderId}',
+                                  icon: Icons.download_rounded,
+                                  customAccent: accent,
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: _ActionTile(
+                          icon: Icons.delete_outline_rounded,
+                          iconColor: cs.error,
+                          iconBgColor: cs.error.withValues(
+                            alpha: isDark ? 0.18 : 0.12,
+                          ),
+                          title: 'Delete offline episode',
+                          subtitle: dlSubtitle,
+                          onTap: () async {
+                            HapticFeedback.mediumImpact();
+                            Navigator.of(context).pop();
+                            await DownloadManager.instance
+                                .cancelAndDeleteDownload(
+                                  anime.id,
+                                  episode.number,
+                                  episode.audio.name,
+                                );
+                            if (context.mounted) {
+                              AniwaysSnackBar.show(
+                                context,
+                                message:
+                                    'Removed offline Episode ${episode.number}',
+                                icon: Icons.delete_outline_rounded,
+                                customAccent: accent,
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                      buildBatchDeleteActions(),
+                    ],
+                  );
+                }
+
+                if (isActive) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: _ActionTile(
+                          icon: Icons.pause_circle_outline_rounded,
+                          iconColor: accent,
+                          iconBgColor: accent.withValues(
+                            alpha: isDark ? 0.18 : 0.12,
+                          ),
+                          title: 'Pause download',
+                          subtitle: status == DownloadStatus.downloading
+                              ? 'Downloading Episode ${episode.number}...'
+                              : 'Queued for download',
+                          onTap: () async {
+                            HapticFeedback.lightImpact();
+                            Navigator.of(context).pop();
+                            await DownloadManager.instance.pauseDownload(
+                              anime.id,
+                              episode.number,
+                              episode.audio.name,
+                            );
+                          },
+                        ),
+                      ),
+                      buildBatchDeleteActions(),
+                    ],
+                  );
+                }
+
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: _ActionTile(
+                        icon: Icons.download_rounded,
+                        iconColor: accent,
+                        iconBgColor: accent.withValues(
+                          alpha: isDark ? 0.18 : 0.12,
+                        ),
+                        title: status == DownloadStatus.paused
+                            ? 'Resume download'
+                            : 'Download episode',
+                        subtitle:
+                            'Save Episode ${episode.number} ($audioLabel) for offline playback',
+                        onTap: () async {
+                          HapticFeedback.lightImpact();
+                          Navigator.of(context).pop();
+                          await DownloadManager.instance.enqueueEpisode(
+                            anime: anime,
+                            episodeNumber: episode.number,
+                            audio: episode.audio.name,
+                            episodeTitle: episode.title,
+                            episodeThumbnail: episode.image,
+                            preferredProviderId:
+                                watchProvider.selectedProviderId,
+                            episodeIdHint: episode.id,
+                          );
+                          if (context.mounted) {
+                            AniwaysSnackBar.show(
+                              context,
+                              message:
+                                  'Queued Episode ${episode.number} for download',
+                              icon: Icons.download_rounded,
+                              customAccent: accent,
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                    buildBatchDeleteActions(),
+                  ],
+                );
+              },
+            ),
 
             // ── Watch Actions List ──
             // 1. Mark watched / unwatched

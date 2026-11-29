@@ -129,7 +129,7 @@ class HomeProvider extends ChangeNotifier with SafeNotifier {
     } catch (e, st) {
       if (isDisposed) return;
       log.e('Failed to load ${type.title}', error: e, stackTrace: st);
-      if (silent && stateOf(type).items.isNotEmpty) return;
+      if (stateOf(type).items.isNotEmpty) return;
       _set(type, HomeSectionState(status: SectionStatus.error, error: e));
     }
   }

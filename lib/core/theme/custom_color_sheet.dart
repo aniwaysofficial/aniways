@@ -11,6 +11,7 @@ Future<Color?> showCustomColorSheet(
   return showOneUiBottomSheet<Color>(
     context: context,
     showDragHandle: true,
+    useRootNavigator: false,
     builder: (_) => _CustomColorSheet(initial: initial),
   );
 }

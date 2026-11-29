@@ -584,6 +584,28 @@ class SharedPreferencesService {
   }
 
   // ════════════════════════════════════════════════════════════════════
+  // DOWNLOADS
+  // ════════════════════════════════════════════════════════════════════
+
+  static const String _keyDownloadWifiOnly = 'download_wifi_only';
+  static const String _keyDownloadQuality = 'download_quality';
+
+  bool get downloadWifiOnly =>
+      _prefs?.getBool(_keyDownloadWifiOnly) ?? true;
+
+  Future<void> setDownloadWifiOnly(bool value) async {
+    await _prefs?.setBool(_keyDownloadWifiOnly, value);
+  }
+
+  /// `'auto'`, `'1080p'`, `'720p'`, `'480p'`, `'360p'`.
+  String get downloadQuality =>
+      _prefs?.getString(_keyDownloadQuality) ?? '1080p';
+
+  Future<void> setDownloadQuality(String value) async {
+    await _prefs?.setString(_keyDownloadQuality, value);
+  }
+
+  // ════════════════════════════════════════════════════════════════════
   // PRIVACY & DIAGNOSTICS
   // ════════════════════════════════════════════════════════════════════
 
@@ -638,6 +660,8 @@ class SharedPreferencesService {
       'notification_preferred_audio': notificationPreferredAudio,
       'notification_auto_subscribe_watching': notificationAutoSubscribeWatching,
       'crash_reporting_enabled': isCrashReportingEnabled,
+      'download_wifi_only': downloadWifiOnly,
+      'download_quality': downloadQuality,
     };
   }
 

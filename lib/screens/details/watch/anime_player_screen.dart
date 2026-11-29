@@ -4,6 +4,7 @@ import 'package:better_player/better_player.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:provider/provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -327,16 +328,10 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen>
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 3.5,
-                              strokeCap: StrokeCap.round,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                widget.accent,
-                              ),
-                            ),
+                          M3EProgressIndicator.circularWavy(
+                            size: 48,
+                            strokeWidth: 3.5,
+                            color: widget.accent,
                           ),
                           const SizedBox(height: 16),
                           Text(

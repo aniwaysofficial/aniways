@@ -1,10 +1,13 @@
 import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:aniways/core/database/app_database.dart';
 import 'package:aniways/core/database/repositories/collection_repository.dart';
 import 'package:aniways/core/theme/cover_palette.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/aniways_snackbar.dart';
+import 'package:aniways/core/widgets/collection_status_sheet.dart';
 import 'package:aniways/core/theme/genre_colors.dart';
 import 'package:aniways/models/anime_media.dart';
 import 'package:aniways/models/collection_status.dart';
@@ -36,18 +39,19 @@ Future<void> showContextualAnimePreview(
           animation: animation,
         );
       },
-      transitionsBuilder: (dialogContext, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        final blur = (16.0 * curved.value).clamp(0.01, 16.0);
-        return BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: child,
-        );
-      },
+      transitionsBuilder:
+          (dialogContext, animation, secondaryAnimation, child) {
+            final curved = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeInCubic,
+            );
+            final blur = (16.0 * curved.value).clamp(0.01, 16.0);
+            return BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: child,
+            );
+          },
     ),
   );
 }
@@ -73,6 +77,8 @@ class _ContextualAnimePreviewDialogState
   final CollectionRepository _repo = CollectionRepository.instance;
   bool _isFavorite = false;
   String? _currentStatus;
+  Set<String> _customCollectionIds = {};
+  Map<String, Collection> _systemCollections = const {};
   bool _showMoreMenu = false;
 
   @override
@@ -82,13 +88,34 @@ class _ContextualAnimePreviewDialogState
   }
 
   Future<void> _loadState() async {
-    final fav = await _repo.isFavorite(widget.anime.id);
-    final status = await _repo.getAnimeStatus(widget.anime.id);
+    final results = await Future.wait([
+      _repo.isFavorite(widget.anime.id),
+      _repo.getAnimeStatus(widget.anime.id),
+      _repo.getAnimeCustomCollectionIds(widget.anime.id),
+      _repo.watchSystemCollectionsMap().first,
+    ]);
     if (!mounted) return;
     setState(() {
-      _isFavorite = fav;
-      _currentStatus = status;
+      _isFavorite = results[0] as bool;
+      _currentStatus = results[1] as String?;
+      _customCollectionIds = results[2] as Set<String>;
+      _systemCollections = results[3] as Map<String, Collection>;
     });
+  }
+
+  Future<void> _openCollectionSheet() async {
+    HapticFeedback.lightImpact();
+    final nav = Navigator.of(context);
+    final rootCtx = nav.context;
+    final callerTheme = Theme.of(context);
+    nav.pop();
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (!rootCtx.mounted) return;
+    await showCollectionStatusSheet(
+      rootCtx,
+      widget.anime,
+      theme: callerTheme,
+    );
   }
 
   Future<void> _toggleFavorite() async {
@@ -146,8 +173,8 @@ class _ContextualAnimePreviewDialogState
     final anime = widget.anime;
     final fallbackColor = anime.coverColor == null
         ? (anime.genres.isNotEmpty
-            ? genreColor(anime.genres.first)
-            : cs.primary)
+              ? genreColor(anime.genres.first)
+              : cs.primary)
         : Color(anime.coverColor!);
 
     return GestureDetector(
@@ -172,8 +199,7 @@ class _ContextualAnimePreviewDialogState
                       builder: (context, accent, palette) {
                         final glow = HSLColor.fromColor(accent)
                             .withLightness(
-                              HSLColor.fromColor(accent)
-                                  .lightness
+                              HSLColor.fromColor(accent).lightness
                                   .clamp(0.4, 0.65),
                             )
                             .toColor();
@@ -189,16 +215,20 @@ class _ContextualAnimePreviewDialogState
                                 boxShadow: [
                                   BoxShadow(
                                     color: glow.withValues(
-                                      alpha:
-                                          (0.45 * glowProgress).clamp(0.0, 1.0),
+                                      alpha: (0.45 * glowProgress).clamp(
+                                        0.0,
+                                        1.0,
+                                      ),
                                     ),
                                     blurRadius: 28,
                                     offset: const Offset(0, 12),
                                   ),
                                   BoxShadow(
                                     color: Colors.black.withValues(
-                                      alpha:
-                                          (0.40 * glowProgress).clamp(0.0, 1.0),
+                                      alpha: (0.40 * glowProgress).clamp(
+                                        0.0,
+                                        1.0,
+                                      ),
                                     ),
                                     blurRadius: 18,
                                     offset: const Offset(0, 8),
@@ -223,8 +253,9 @@ class _ContextualAnimePreviewDialogState
                                           ),
                                           // Top-left Favorite Heart Badge
                                           StreamBuilder<bool>(
-                                            stream: _repo
-                                                .watchIsFavorite(anime.id),
+                                            stream: _repo.watchIsFavorite(
+                                              anime.id,
+                                            ),
                                             initialData: _isFavorite,
                                             builder: (context, snapshot) {
                                               final isFav =
@@ -241,25 +272,27 @@ class _ContextualAnimePreviewDialogState
                                                   decoration: BoxDecoration(
                                                     color: Colors.black
                                                         .withValues(
-                                                      alpha: 0.65,
-                                                    ),
+                                                          alpha: 0.65,
+                                                        ),
                                                     shape: BoxShape.circle,
                                                     border: Border.all(
                                                       color: Colors.white
                                                           .withValues(
-                                                        alpha: 0.25,
-                                                      ),
+                                                            alpha: 0.25,
+                                                          ),
                                                       width: 0.8,
                                                     ),
                                                     boxShadow: [
                                                       BoxShadow(
                                                         color: Colors.black
                                                             .withValues(
-                                                          alpha: 0.35,
-                                                        ),
+                                                              alpha: 0.35,
+                                                            ),
                                                         blurRadius: 4,
-                                                        offset:
-                                                            const Offset(0, 1.5),
+                                                        offset: const Offset(
+                                                          0,
+                                                          1.5,
+                                                        ),
                                                       ),
                                                     ],
                                                   ),
@@ -314,22 +347,32 @@ class _ContextualAnimePreviewDialogState
                     opacity: CurvedAnimation(
                       parent: widget.animation,
                       curve: const Interval(0.20, 1.0, curve: Curves.easeOut),
-                      reverseCurve:
-                          const Interval(0.0, 0.50, curve: Curves.easeIn),
+                      reverseCurve: const Interval(
+                        0.0,
+                        0.50,
+                        curve: Curves.easeIn,
+                      ),
                     ),
                     child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.08),
-                        end: Offset.zero,
-                      ).animate(
-                        CurvedAnimation(
-                          parent: widget.animation,
-                          curve: const Interval(0.20, 1.0,
-                              curve: Curves.easeOutCubic),
-                          reverseCurve: const Interval(0.0, 0.50,
-                              curve: Curves.easeInCubic),
-                        ),
-                      ),
+                      position:
+                          Tween<Offset>(
+                            begin: const Offset(0, 0.08),
+                            end: Offset.zero,
+                          ).animate(
+                            CurvedAnimation(
+                              parent: widget.animation,
+                              curve: const Interval(
+                                0.20,
+                                1.0,
+                                curve: Curves.easeOutCubic,
+                              ),
+                              reverseCurve: const Interval(
+                                0.0,
+                                0.50,
+                                curve: Curves.easeInCubic,
+                              ),
+                            ),
+                          ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -425,7 +468,12 @@ class _ContextualAnimePreviewDialogState
                                   icon: _isFavorite
                                       ? Icons.favorite_rounded
                                       : Icons.favorite_border_rounded,
-                                  label: 'Favorite',
+                                  label:
+                                      _systemCollections[CollectionStatus
+                                              .favorites
+                                              .id]
+                                          ?.name ??
+                                      'Favorite',
                                   isActive: _isFavorite,
                                   activeColor: CollectionStatus.favorites.color,
                                   onTap: _toggleFavorite,
@@ -433,9 +481,15 @@ class _ContextualAnimePreviewDialogState
                                 // Watching
                                 _DockAction(
                                   icon: CollectionStatus.watching.icon,
-                                  label: 'Watching',
+                                  label:
+                                      _systemCollections[CollectionStatus
+                                              .watching
+                                              .id]
+                                          ?.name ??
+                                      'Watching',
                                   isActive:
-                                      _currentStatus == CollectionStatus.watching.id,
+                                      _currentStatus ==
+                                      CollectionStatus.watching.id,
                                   activeColor: CollectionStatus.watching.color,
                                   onTap: () =>
                                       _setStatus(CollectionStatus.watching.id),
@@ -443,39 +497,56 @@ class _ContextualAnimePreviewDialogState
                                 // Plan to Watch
                                 _DockAction(
                                   icon: CollectionStatus.planToWatch.icon,
-                                  label: 'Plan',
-                                  isActive: _currentStatus ==
+                                  label:
+                                      _systemCollections[CollectionStatus
+                                              .planToWatch
+                                              .id]
+                                          ?.name ??
+                                      'Plan',
+                                  isActive:
+                                      _currentStatus ==
                                       CollectionStatus.planToWatch.id,
-                                  activeColor: CollectionStatus.planToWatch.color,
-                                  onTap: () =>
-                                      _setStatus(CollectionStatus.planToWatch.id),
+                                  activeColor:
+                                      CollectionStatus.planToWatch.color,
+                                  onTap: () => _setStatus(
+                                    CollectionStatus.planToWatch.id,
+                                  ),
                                 ),
                                 // Completed
                                 _DockAction(
                                   icon: CollectionStatus.completed.icon,
-                                  label: 'Done',
+                                  label:
+                                      _systemCollections[CollectionStatus
+                                              .completed
+                                              .id]
+                                          ?.name ??
+                                      'Done',
                                   isActive:
-                                      _currentStatus == CollectionStatus.completed.id,
+                                      _currentStatus ==
+                                      CollectionStatus.completed.id,
                                   activeColor: CollectionStatus.completed.color,
                                   onTap: () =>
                                       _setStatus(CollectionStatus.completed.id),
                                 ),
-                                // More (On hold, dropped, share, details)
+                                // More (On hold, dropped, collections, share, details)
                                 _DockAction(
                                   icon: _showMoreMenu
                                       ? Icons.keyboard_arrow_up_rounded
                                       : Icons.more_horiz_rounded,
                                   label: 'More',
-                                  isActive: _showMoreMenu ||
+                                  isActive:
+                                      _showMoreMenu ||
                                       _currentStatus ==
                                           CollectionStatus.onHold.id ||
                                       _currentStatus ==
-                                          CollectionStatus.dropped.id,
+                                          CollectionStatus.dropped.id ||
+                                      _customCollectionIds.isNotEmpty,
                                   activeColor: cs.primary,
                                   onTap: () {
                                     HapticFeedback.lightImpact();
                                     setState(
-                                        () => _showMoreMenu = !_showMoreMenu);
+                                      () => _showMoreMenu = !_showMoreMenu,
+                                    );
                                   },
                                 ),
                               ],
@@ -506,25 +577,42 @@ class _ContextualAnimePreviewDialogState
                                   _MenuRow(
                                     icon: CollectionStatus.onHold.icon,
                                     iconColor: CollectionStatus.onHold.color,
-                                    title: CollectionStatus.onHold.title,
-                                    isSelected: _currentStatus ==
+                                    title:
+                                        _systemCollections[CollectionStatus
+                                                .onHold
+                                                .id]
+                                            ?.name ??
+                                        CollectionStatus.onHold.title,
+                                    isSelected:
+                                        _currentStatus ==
                                         CollectionStatus.onHold.id,
                                     onTap: () =>
                                         _setStatus(CollectionStatus.onHold.id),
                                   ),
-                                  const Divider(height: 1, color: Colors.white12),
+                                  const Divider(
+                                    height: 1,
+                                    color: Colors.white12,
+                                  ),
                                   _MenuRow(
                                     icon: CollectionStatus.dropped.icon,
                                     iconColor: CollectionStatus.dropped.color,
-                                    title: CollectionStatus.dropped.title,
-                                    isSelected: _currentStatus ==
+                                    title:
+                                        _systemCollections[CollectionStatus
+                                                .dropped
+                                                .id]
+                                            ?.name ??
+                                        CollectionStatus.dropped.title,
+                                    isSelected:
+                                        _currentStatus ==
                                         CollectionStatus.dropped.id,
                                     onTap: () =>
                                         _setStatus(CollectionStatus.dropped.id),
                                   ),
                                   if (_currentStatus != null) ...[
                                     const Divider(
-                                        height: 1, color: Colors.white12),
+                                      height: 1,
+                                      color: Colors.white12,
+                                    ),
                                     _MenuRow(
                                       icon: Icons.remove_circle_outline_rounded,
                                       iconColor: Colors.grey,
@@ -534,7 +622,22 @@ class _ContextualAnimePreviewDialogState
                                     ),
                                   ],
                                   const Divider(
-                                      height: 1, color: Colors.white12),
+                                    height: 1,
+                                    color: Colors.white12,
+                                  ),
+                                  _MenuRow(
+                                    icon: Icons.folder_special_outlined,
+                                    iconColor: cs.primary,
+                                    title: _customCollectionIds.isEmpty
+                                        ? 'Add to collections'
+                                        : 'Collections (${_customCollectionIds.length})',
+                                    isSelected: _customCollectionIds.isNotEmpty,
+                                    onTap: _openCollectionSheet,
+                                  ),
+                                  const Divider(
+                                    height: 1,
+                                    color: Colors.white12,
+                                  ),
                                   _MenuRow(
                                     icon: Icons.share_rounded,
                                     iconColor: cs.primary,
@@ -543,7 +646,9 @@ class _ContextualAnimePreviewDialogState
                                     onTap: _shareAnime,
                                   ),
                                   const Divider(
-                                      height: 1, color: Colors.white12),
+                                    height: 1,
+                                    color: Colors.white12,
+                                  ),
                                   _MenuRow(
                                     icon: Icons.arrow_outward_rounded,
                                     iconColor: Colors.white,
@@ -590,60 +695,65 @@ class _DockAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.fastOutSlowIn,
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: isActive
-                    ? activeColor.withValues(alpha: 0.22)
-                    : Colors.white.withValues(alpha: 0.08),
-                shape: BoxShape.circle,
-                border: Border.all(
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.fastOutSlowIn,
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
                   color: isActive
-                      ? activeColor.withValues(alpha: 0.6)
-                      : Colors.white.withValues(alpha: 0.12),
-                  width: 1,
+                      ? activeColor.withValues(alpha: 0.22)
+                      : Colors.white.withValues(alpha: 0.08),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isActive
+                        ? activeColor.withValues(alpha: 0.6)
+                        : Colors.white.withValues(alpha: 0.12),
+                    width: 1,
+                  ),
+                  boxShadow: isActive
+                      ? [
+                          BoxShadow(
+                            color: activeColor.withValues(alpha: 0.3),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
                 ),
-                boxShadow: isActive
-                    ? [
-                        BoxShadow(
-                          color: activeColor.withValues(alpha: 0.3),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Center(
-                child: Icon(
-                  icon,
-                  size: 22,
-                  color: isActive ? activeColor : Colors.white,
+                child: Center(
+                  child: Icon(
+                    icon,
+                    size: 22,
+                    color: isActive ? activeColor : Colors.white,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
-                color: isActive
-                    ? activeColor
-                    : Colors.white.withValues(alpha: 0.75),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                  color: isActive
+                      ? activeColor
+                      : Colors.white.withValues(alpha: 0.75),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -694,4 +804,3 @@ class _MenuRow extends StatelessWidget {
     );
   }
 }
-

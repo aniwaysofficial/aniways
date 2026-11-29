@@ -192,16 +192,30 @@ class CollectionRepository {
   }
 
   /// Gets anime IDs that should never be recommended:
-  /// completed, watching, and dropped.
+  /// Returns anime IDs that should be excluded from Home recommendations:
+  /// completed, watching, on_hold, and dropped.
   Future<Set<int>> getExcludedRecommendationIds() async {
     final query = _db.select(_db.collectionEntries)
       ..where((t) => t.collectionId.isIn(const [
             'completed',
             'watching',
+            'on_hold',
             'dropped',
           ]));
     final entries = await query.get();
     return entries.map((e) => e.animeId).toSet();
+  }
+
+  /// Live reactive stream of anime IDs excluded from Home recommendations.
+  Stream<Set<int>> watchExcludedRecommendationIds() {
+    final query = _db.select(_db.collectionEntries)
+      ..where((t) => t.collectionId.isIn(const [
+            'completed',
+            'watching',
+            'on_hold',
+            'dropped',
+          ]));
+    return query.watch().map((entries) => entries.map((e) => e.animeId).toSet());
   }
 
   /// Live reactive stream of all available collections ordered by sortOrder.
@@ -209,6 +223,176 @@ class CollectionRepository {
     return (_db.select(_db.collections)
           ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
         .watch();
+  }
+
+  /// Live reactive map of built-in (system) collections keyed by ID.
+  Stream<Map<String, Collection>> watchSystemCollectionsMap() {
+    return (_db.select(_db.collections)
+          ..where((t) => t.isSystem.equals(true)))
+        .watch()
+        .map((rows) => {for (final r in rows) r.id: r});
+  }
+
+  /// Renames a built-in (system) collection's display label without altering
+  /// its ID or system protection.
+  Future<void> renameSystemCollection(
+    String id, {
+    required String name,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+
+    await (_db.update(_db.collections)
+          ..where((t) => t.id.equals(id) & t.isSystem.equals(true)))
+        .write(
+      CollectionsCompanion(
+        name: Value(trimmed),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Live reactive stream of user-created (non-system) collections.
+  Stream<List<Collection>> watchCustomCollections() {
+    return (_db.select(_db.collections)
+          ..where((t) => t.isSystem.equals(false))
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.sortOrder),
+            (t) => OrderingTerm.asc(t.createdAt),
+          ]))
+        .watch();
+  }
+
+  /// Creates a new custom (non-system) collection and returns it.
+  Future<Collection> createCustomCollection({
+    required String name,
+    String? description,
+    String iconName = 'folder',
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Collection name cannot be empty');
+    }
+
+    final existing = await (_db.select(_db.collections)
+          ..orderBy([(t) => OrderingTerm.desc(t.sortOrder)])
+          ..limit(1))
+        .getSingleOrNull();
+    final nextSortOrder = (existing?.sortOrder ?? 5) + 1;
+    final now = DateTime.now();
+    final id = 'custom_${now.microsecondsSinceEpoch}';
+
+    await _db.into(_db.collections).insert(
+          CollectionsCompanion.insert(
+            id: id,
+            name: trimmed,
+            description: Value(
+              description?.trim().isNotEmpty == true ? description!.trim() : null,
+            ),
+            isSystem: const Value(false),
+            iconName: Value(iconName),
+            sortOrder: Value(nextSortOrder),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+          ),
+        );
+
+    return (_db.select(_db.collections)..where((t) => t.id.equals(id)))
+        .getSingle();
+  }
+
+  /// Renames or updates a custom (non-system) collection.
+  Future<void> updateCustomCollection(
+    String id, {
+    required String name,
+    String? description,
+    String? iconName,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+
+    await (_db.update(_db.collections)
+          ..where((t) => t.id.equals(id) & t.isSystem.equals(false)))
+        .write(
+      CollectionsCompanion(
+        name: Value(trimmed),
+        description: description == null
+            ? const Value.absent()
+            : Value(description.trim().isNotEmpty ? description.trim() : null),
+        iconName: iconName == null ? const Value.absent() : Value(iconName),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Deletes a custom (non-system) collection and all of its entries.
+  Future<void> deleteCustomCollection(String id) async {
+    await _db.transaction(() async {
+      final col = await (_db.select(_db.collections)
+            ..where((t) => t.id.equals(id) & t.isSystem.equals(false)))
+          .getSingleOrNull();
+      if (col == null) return;
+
+      await (_db.delete(_db.collectionEntries)
+            ..where((t) => t.collectionId.equals(id)))
+          .go();
+      await (_db.delete(_db.collections)
+            ..where((t) => t.id.equals(id) & t.isSystem.equals(false)))
+          .go();
+    });
+  }
+
+  /// Returns all custom collection IDs containing [animeId].
+  Future<Set<String>> getAnimeCustomCollectionIds(int animeId) async {
+    final query = (_db.select(_db.collectionEntries)
+          ..where((t) => t.animeId.equals(animeId)))
+        .join([
+      innerJoin(
+        _db.collections,
+        _db.collections.id.equalsExp(_db.collectionEntries.collectionId),
+      ),
+    ])
+      ..where(_db.collections.isSystem.equals(false));
+
+    final rows = await query.get();
+    return rows
+        .map((r) => r.readTable(_db.collections).id)
+        .toSet();
+  }
+
+  /// Toggles [anime] membership in a collection. Returns `true` if added.
+  Future<bool> toggleAnimeInCollection(
+    String collectionId,
+    AnimeMedia anime,
+  ) async {
+    final existing = await (_db.select(_db.collectionEntries)
+          ..where((t) =>
+              t.collectionId.equals(collectionId) &
+              t.animeId.equals(anime.id)))
+        .getSingleOrNull();
+
+    if (existing != null) {
+      await (_db.delete(_db.collectionEntries)
+            ..where((t) =>
+                t.collectionId.equals(collectionId) &
+                t.animeId.equals(anime.id)))
+          .go();
+      return false;
+    }
+
+    await _db.transaction(() async {
+      await _db.into(_db.animeRecords).insertOnConflictUpdate(
+            _animeToCompanion(anime),
+          );
+      await _db.into(_db.collectionEntries).insertOnConflictUpdate(
+            CollectionEntriesCompanion.insert(
+              collectionId: collectionId,
+              animeId: anime.id,
+              addedAt: Value(DateTime.now()),
+            ),
+          );
+    });
+    return true;
   }
 
   /// Live reactive stream of item counts mapped by collectionId:
@@ -229,6 +413,38 @@ class CollectionRepository {
         }
       }
       return map;
+    });
+  }
+
+  /// Live reactive stream of up to 4 cover URLs per custom collection for
+  /// rendering folder/playlist card previews.
+  Stream<Map<String, List<String>>> watchCustomCollectionCoverPreviews() {
+    final query = (_db.select(_db.collectionEntries)
+          ..orderBy([(t) => OrderingTerm.desc(t.addedAt)]))
+        .join([
+      innerJoin(
+        _db.collections,
+        _db.collections.id.equalsExp(_db.collectionEntries.collectionId),
+      ),
+      innerJoin(
+        _db.animeRecords,
+        _db.animeRecords.id.equalsExp(_db.collectionEntries.animeId),
+      ),
+    ])
+      ..where(_db.collections.isSystem.equals(false));
+
+    return query.watch().map((rows) {
+      final previews = <String, List<String>>{};
+      for (final row in rows) {
+        final colId = row.readTable(_db.collections).id;
+        final coverUrl = row.readTable(_db.animeRecords).coverUrl;
+        if (coverUrl == null || coverUrl.isEmpty) continue;
+        final list = previews.putIfAbsent(colId, () => <String>[]);
+        if (list.length < 4) {
+          list.add(coverUrl);
+        }
+      }
+      return previews;
     });
   }
 

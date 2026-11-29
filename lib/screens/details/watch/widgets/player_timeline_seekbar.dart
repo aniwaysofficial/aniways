@@ -265,26 +265,28 @@ class _TimelineSeekbarState extends State<TimelineSeekbar> {
                                 ),
                                 const SizedBox(width: 12),
 
-                                // Quality & Server Button
-                                PlayerActionButton(
-                                  icon: qualityIcon,
-                                  label: wp.currentQualityLabel,
-                                  tooltip:
-                                      'Quality (${wp.currentQualityLabel}) & Server',
-                                  isActive: !isAuto,
-                                  accent: widget.accent,
-                                  onTap: () {
-                                    widget.onInteract();
-                                    WatchSettingsSheet.show(
-                                      context,
-                                      wp,
-                                      widget.accent,
-                                      initialCategory:
-                                          WatchSettingsCategory.quality,
-                                    );
-                                  },
-                                ),
-                                const SizedBox(width: 12),
+                                // Quality & Server Button (hidden when playing local offline download)
+                                if (!wp.isPlayingOffline) ...[
+                                  PlayerActionButton(
+                                    icon: qualityIcon,
+                                    label: wp.currentQualityLabel,
+                                    tooltip:
+                                        'Quality (${wp.currentQualityLabel}) & Server',
+                                    isActive: !isAuto,
+                                    accent: widget.accent,
+                                    onTap: () {
+                                      widget.onInteract();
+                                      WatchSettingsSheet.show(
+                                        context,
+                                        wp,
+                                        widget.accent,
+                                        initialCategory:
+                                            WatchSettingsCategory.quality,
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(width: 12),
+                                ],
 
                                 // Aspect Ratio Button (Fit, Fill/Zoom, Stretch, 4:3)
                                 PlayerActionButton(

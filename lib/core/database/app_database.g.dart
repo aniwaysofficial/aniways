@@ -5356,6 +5356,2274 @@ class ExtensionRepositoriesCompanion
   }
 }
 
+class $DailyWatchStatsTable extends DailyWatchStats
+    with TableInfo<$DailyWatchStatsTable, DailyWatchStat> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DailyWatchStatsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _dateKeyMeta = const VerificationMeta(
+    'dateKey',
+  );
+  @override
+  late final GeneratedColumn<String> dateKey = GeneratedColumn<String>(
+    'date_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _animeIdMeta = const VerificationMeta(
+    'animeId',
+  );
+  @override
+  late final GeneratedColumn<int> animeId = GeneratedColumn<int>(
+    'anime_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES anime_records (id)',
+    ),
+  );
+  static const VerificationMeta _watchedMsMeta = const VerificationMeta(
+    'watchedMs',
+  );
+  @override
+  late final GeneratedColumn<int> watchedMs = GeneratedColumn<int>(
+    'watched_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _subWatchedMsMeta = const VerificationMeta(
+    'subWatchedMs',
+  );
+  @override
+  late final GeneratedColumn<int> subWatchedMs = GeneratedColumn<int>(
+    'sub_watched_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _dubWatchedMsMeta = const VerificationMeta(
+    'dubWatchedMs',
+  );
+  @override
+  late final GeneratedColumn<int> dubWatchedMs = GeneratedColumn<int>(
+    'dub_watched_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    dateKey,
+    animeId,
+    watchedMs,
+    subWatchedMs,
+    dubWatchedMs,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'daily_watch_stats';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DailyWatchStat> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('date_key')) {
+      context.handle(
+        _dateKeyMeta,
+        dateKey.isAcceptableOrUnknown(data['date_key']!, _dateKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dateKeyMeta);
+    }
+    if (data.containsKey('anime_id')) {
+      context.handle(
+        _animeIdMeta,
+        animeId.isAcceptableOrUnknown(data['anime_id']!, _animeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_animeIdMeta);
+    }
+    if (data.containsKey('watched_ms')) {
+      context.handle(
+        _watchedMsMeta,
+        watchedMs.isAcceptableOrUnknown(data['watched_ms']!, _watchedMsMeta),
+      );
+    }
+    if (data.containsKey('sub_watched_ms')) {
+      context.handle(
+        _subWatchedMsMeta,
+        subWatchedMs.isAcceptableOrUnknown(
+          data['sub_watched_ms']!,
+          _subWatchedMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('dub_watched_ms')) {
+      context.handle(
+        _dubWatchedMsMeta,
+        dubWatchedMs.isAcceptableOrUnknown(
+          data['dub_watched_ms']!,
+          _dubWatchedMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {dateKey, animeId};
+  @override
+  DailyWatchStat map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DailyWatchStat(
+      dateKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}date_key'],
+      )!,
+      animeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}anime_id'],
+      )!,
+      watchedMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}watched_ms'],
+      )!,
+      subWatchedMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sub_watched_ms'],
+      )!,
+      dubWatchedMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}dub_watched_ms'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $DailyWatchStatsTable createAlias(String alias) {
+    return $DailyWatchStatsTable(attachedDatabase, alias);
+  }
+}
+
+class DailyWatchStat extends DataClass implements Insertable<DailyWatchStat> {
+  /// Local calendar date key formatted as `YYYY-MM-DD`.
+  final String dateKey;
+  final int animeId;
+
+  /// Total active playback time in milliseconds for this anime on [dateKey].
+  final int watchedMs;
+
+  /// Active playback time in milliseconds while watching Sub.
+  final int subWatchedMs;
+
+  /// Active playback time in milliseconds while watching Dub.
+  final int dubWatchedMs;
+  final DateTime updatedAt;
+  const DailyWatchStat({
+    required this.dateKey,
+    required this.animeId,
+    required this.watchedMs,
+    required this.subWatchedMs,
+    required this.dubWatchedMs,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['date_key'] = Variable<String>(dateKey);
+    map['anime_id'] = Variable<int>(animeId);
+    map['watched_ms'] = Variable<int>(watchedMs);
+    map['sub_watched_ms'] = Variable<int>(subWatchedMs);
+    map['dub_watched_ms'] = Variable<int>(dubWatchedMs);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  DailyWatchStatsCompanion toCompanion(bool nullToAbsent) {
+    return DailyWatchStatsCompanion(
+      dateKey: Value(dateKey),
+      animeId: Value(animeId),
+      watchedMs: Value(watchedMs),
+      subWatchedMs: Value(subWatchedMs),
+      dubWatchedMs: Value(dubWatchedMs),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory DailyWatchStat.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DailyWatchStat(
+      dateKey: serializer.fromJson<String>(json['dateKey']),
+      animeId: serializer.fromJson<int>(json['animeId']),
+      watchedMs: serializer.fromJson<int>(json['watchedMs']),
+      subWatchedMs: serializer.fromJson<int>(json['subWatchedMs']),
+      dubWatchedMs: serializer.fromJson<int>(json['dubWatchedMs']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'dateKey': serializer.toJson<String>(dateKey),
+      'animeId': serializer.toJson<int>(animeId),
+      'watchedMs': serializer.toJson<int>(watchedMs),
+      'subWatchedMs': serializer.toJson<int>(subWatchedMs),
+      'dubWatchedMs': serializer.toJson<int>(dubWatchedMs),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  DailyWatchStat copyWith({
+    String? dateKey,
+    int? animeId,
+    int? watchedMs,
+    int? subWatchedMs,
+    int? dubWatchedMs,
+    DateTime? updatedAt,
+  }) => DailyWatchStat(
+    dateKey: dateKey ?? this.dateKey,
+    animeId: animeId ?? this.animeId,
+    watchedMs: watchedMs ?? this.watchedMs,
+    subWatchedMs: subWatchedMs ?? this.subWatchedMs,
+    dubWatchedMs: dubWatchedMs ?? this.dubWatchedMs,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  DailyWatchStat copyWithCompanion(DailyWatchStatsCompanion data) {
+    return DailyWatchStat(
+      dateKey: data.dateKey.present ? data.dateKey.value : this.dateKey,
+      animeId: data.animeId.present ? data.animeId.value : this.animeId,
+      watchedMs: data.watchedMs.present ? data.watchedMs.value : this.watchedMs,
+      subWatchedMs: data.subWatchedMs.present
+          ? data.subWatchedMs.value
+          : this.subWatchedMs,
+      dubWatchedMs: data.dubWatchedMs.present
+          ? data.dubWatchedMs.value
+          : this.dubWatchedMs,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyWatchStat(')
+          ..write('dateKey: $dateKey, ')
+          ..write('animeId: $animeId, ')
+          ..write('watchedMs: $watchedMs, ')
+          ..write('subWatchedMs: $subWatchedMs, ')
+          ..write('dubWatchedMs: $dubWatchedMs, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    dateKey,
+    animeId,
+    watchedMs,
+    subWatchedMs,
+    dubWatchedMs,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DailyWatchStat &&
+          other.dateKey == this.dateKey &&
+          other.animeId == this.animeId &&
+          other.watchedMs == this.watchedMs &&
+          other.subWatchedMs == this.subWatchedMs &&
+          other.dubWatchedMs == this.dubWatchedMs &&
+          other.updatedAt == this.updatedAt);
+}
+
+class DailyWatchStatsCompanion extends UpdateCompanion<DailyWatchStat> {
+  final Value<String> dateKey;
+  final Value<int> animeId;
+  final Value<int> watchedMs;
+  final Value<int> subWatchedMs;
+  final Value<int> dubWatchedMs;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const DailyWatchStatsCompanion({
+    this.dateKey = const Value.absent(),
+    this.animeId = const Value.absent(),
+    this.watchedMs = const Value.absent(),
+    this.subWatchedMs = const Value.absent(),
+    this.dubWatchedMs = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DailyWatchStatsCompanion.insert({
+    required String dateKey,
+    required int animeId,
+    this.watchedMs = const Value.absent(),
+    this.subWatchedMs = const Value.absent(),
+    this.dubWatchedMs = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : dateKey = Value(dateKey),
+       animeId = Value(animeId);
+  static Insertable<DailyWatchStat> custom({
+    Expression<String>? dateKey,
+    Expression<int>? animeId,
+    Expression<int>? watchedMs,
+    Expression<int>? subWatchedMs,
+    Expression<int>? dubWatchedMs,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (dateKey != null) 'date_key': dateKey,
+      if (animeId != null) 'anime_id': animeId,
+      if (watchedMs != null) 'watched_ms': watchedMs,
+      if (subWatchedMs != null) 'sub_watched_ms': subWatchedMs,
+      if (dubWatchedMs != null) 'dub_watched_ms': dubWatchedMs,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DailyWatchStatsCompanion copyWith({
+    Value<String>? dateKey,
+    Value<int>? animeId,
+    Value<int>? watchedMs,
+    Value<int>? subWatchedMs,
+    Value<int>? dubWatchedMs,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return DailyWatchStatsCompanion(
+      dateKey: dateKey ?? this.dateKey,
+      animeId: animeId ?? this.animeId,
+      watchedMs: watchedMs ?? this.watchedMs,
+      subWatchedMs: subWatchedMs ?? this.subWatchedMs,
+      dubWatchedMs: dubWatchedMs ?? this.dubWatchedMs,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (dateKey.present) {
+      map['date_key'] = Variable<String>(dateKey.value);
+    }
+    if (animeId.present) {
+      map['anime_id'] = Variable<int>(animeId.value);
+    }
+    if (watchedMs.present) {
+      map['watched_ms'] = Variable<int>(watchedMs.value);
+    }
+    if (subWatchedMs.present) {
+      map['sub_watched_ms'] = Variable<int>(subWatchedMs.value);
+    }
+    if (dubWatchedMs.present) {
+      map['dub_watched_ms'] = Variable<int>(dubWatchedMs.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyWatchStatsCompanion(')
+          ..write('dateKey: $dateKey, ')
+          ..write('animeId: $animeId, ')
+          ..write('watchedMs: $watchedMs, ')
+          ..write('subWatchedMs: $subWatchedMs, ')
+          ..write('dubWatchedMs: $dubWatchedMs, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $DownloadedEpisodesTable extends DownloadedEpisodes
+    with TableInfo<$DownloadedEpisodesTable, DownloadedEpisode> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DownloadedEpisodesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _animeIdMeta = const VerificationMeta(
+    'animeId',
+  );
+  @override
+  late final GeneratedColumn<int> animeId = GeneratedColumn<int>(
+    'anime_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES anime_records (id)',
+    ),
+  );
+  static const VerificationMeta _episodeNumberMeta = const VerificationMeta(
+    'episodeNumber',
+  );
+  @override
+  late final GeneratedColumn<int> episodeNumber = GeneratedColumn<int>(
+    'episode_number',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _audioMeta = const VerificationMeta('audio');
+  @override
+  late final GeneratedColumn<String> audio = GeneratedColumn<String>(
+    'audio',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('sub'),
+  );
+  static const VerificationMeta _episodeTitleMeta = const VerificationMeta(
+    'episodeTitle',
+  );
+  @override
+  late final GeneratedColumn<String> episodeTitle = GeneratedColumn<String>(
+    'episode_title',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _episodeThumbnailMeta = const VerificationMeta(
+    'episodeThumbnail',
+  );
+  @override
+  late final GeneratedColumn<String> episodeThumbnail = GeneratedColumn<String>(
+    'episode_thumbnail',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _providerIdMeta = const VerificationMeta(
+    'providerId',
+  );
+  @override
+  late final GeneratedColumn<String> providerId = GeneratedColumn<String>(
+    'provider_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _qualityMeta = const VerificationMeta(
+    'quality',
+  );
+  @override
+  late final GeneratedColumn<String> quality = GeneratedColumn<String>(
+    'quality',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _localDirMeta = const VerificationMeta(
+    'localDir',
+  );
+  @override
+  late final GeneratedColumn<String> localDir = GeneratedColumn<String>(
+    'local_dir',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localVideoPathMeta = const VerificationMeta(
+    'localVideoPath',
+  );
+  @override
+  late final GeneratedColumn<String> localVideoPath = GeneratedColumn<String>(
+    'local_video_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _subtitlesJsonMeta = const VerificationMeta(
+    'subtitlesJson',
+  );
+  @override
+  late final GeneratedColumn<String> subtitlesJson = GeneratedColumn<String>(
+    'subtitles_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _introStartMeta = const VerificationMeta(
+    'introStart',
+  );
+  @override
+  late final GeneratedColumn<int> introStart = GeneratedColumn<int>(
+    'intro_start',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _introEndMeta = const VerificationMeta(
+    'introEnd',
+  );
+  @override
+  late final GeneratedColumn<int> introEnd = GeneratedColumn<int>(
+    'intro_end',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _outroStartMeta = const VerificationMeta(
+    'outroStart',
+  );
+  @override
+  late final GeneratedColumn<int> outroStart = GeneratedColumn<int>(
+    'outro_start',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _outroEndMeta = const VerificationMeta(
+    'outroEnd',
+  );
+  @override
+  late final GeneratedColumn<int> outroEnd = GeneratedColumn<int>(
+    'outro_end',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _totalBytesMeta = const VerificationMeta(
+    'totalBytes',
+  );
+  @override
+  late final GeneratedColumn<int> totalBytes = GeneratedColumn<int>(
+    'total_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _downloadedBytesMeta = const VerificationMeta(
+    'downloadedBytes',
+  );
+  @override
+  late final GeneratedColumn<int> downloadedBytes = GeneratedColumn<int>(
+    'downloaded_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('queued'),
+  );
+  static const VerificationMeta _errorMessageMeta = const VerificationMeta(
+    'errorMessage',
+  );
+  @override
+  late final GeneratedColumn<String> errorMessage = GeneratedColumn<String>(
+    'error_message',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    animeId,
+    episodeNumber,
+    audio,
+    episodeTitle,
+    episodeThumbnail,
+    providerId,
+    quality,
+    localDir,
+    localVideoPath,
+    subtitlesJson,
+    introStart,
+    introEnd,
+    outroStart,
+    outroEnd,
+    totalBytes,
+    downloadedBytes,
+    status,
+    errorMessage,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'downloaded_episodes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DownloadedEpisode> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('anime_id')) {
+      context.handle(
+        _animeIdMeta,
+        animeId.isAcceptableOrUnknown(data['anime_id']!, _animeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_animeIdMeta);
+    }
+    if (data.containsKey('episode_number')) {
+      context.handle(
+        _episodeNumberMeta,
+        episodeNumber.isAcceptableOrUnknown(
+          data['episode_number']!,
+          _episodeNumberMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_episodeNumberMeta);
+    }
+    if (data.containsKey('audio')) {
+      context.handle(
+        _audioMeta,
+        audio.isAcceptableOrUnknown(data['audio']!, _audioMeta),
+      );
+    }
+    if (data.containsKey('episode_title')) {
+      context.handle(
+        _episodeTitleMeta,
+        episodeTitle.isAcceptableOrUnknown(
+          data['episode_title']!,
+          _episodeTitleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('episode_thumbnail')) {
+      context.handle(
+        _episodeThumbnailMeta,
+        episodeThumbnail.isAcceptableOrUnknown(
+          data['episode_thumbnail']!,
+          _episodeThumbnailMeta,
+        ),
+      );
+    }
+    if (data.containsKey('provider_id')) {
+      context.handle(
+        _providerIdMeta,
+        providerId.isAcceptableOrUnknown(data['provider_id']!, _providerIdMeta),
+      );
+    }
+    if (data.containsKey('quality')) {
+      context.handle(
+        _qualityMeta,
+        quality.isAcceptableOrUnknown(data['quality']!, _qualityMeta),
+      );
+    }
+    if (data.containsKey('local_dir')) {
+      context.handle(
+        _localDirMeta,
+        localDir.isAcceptableOrUnknown(data['local_dir']!, _localDirMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_localDirMeta);
+    }
+    if (data.containsKey('local_video_path')) {
+      context.handle(
+        _localVideoPathMeta,
+        localVideoPath.isAcceptableOrUnknown(
+          data['local_video_path']!,
+          _localVideoPathMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_localVideoPathMeta);
+    }
+    if (data.containsKey('subtitles_json')) {
+      context.handle(
+        _subtitlesJsonMeta,
+        subtitlesJson.isAcceptableOrUnknown(
+          data['subtitles_json']!,
+          _subtitlesJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('intro_start')) {
+      context.handle(
+        _introStartMeta,
+        introStart.isAcceptableOrUnknown(data['intro_start']!, _introStartMeta),
+      );
+    }
+    if (data.containsKey('intro_end')) {
+      context.handle(
+        _introEndMeta,
+        introEnd.isAcceptableOrUnknown(data['intro_end']!, _introEndMeta),
+      );
+    }
+    if (data.containsKey('outro_start')) {
+      context.handle(
+        _outroStartMeta,
+        outroStart.isAcceptableOrUnknown(data['outro_start']!, _outroStartMeta),
+      );
+    }
+    if (data.containsKey('outro_end')) {
+      context.handle(
+        _outroEndMeta,
+        outroEnd.isAcceptableOrUnknown(data['outro_end']!, _outroEndMeta),
+      );
+    }
+    if (data.containsKey('total_bytes')) {
+      context.handle(
+        _totalBytesMeta,
+        totalBytes.isAcceptableOrUnknown(data['total_bytes']!, _totalBytesMeta),
+      );
+    }
+    if (data.containsKey('downloaded_bytes')) {
+      context.handle(
+        _downloadedBytesMeta,
+        downloadedBytes.isAcceptableOrUnknown(
+          data['downloaded_bytes']!,
+          _downloadedBytesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('error_message')) {
+      context.handle(
+        _errorMessageMeta,
+        errorMessage.isAcceptableOrUnknown(
+          data['error_message']!,
+          _errorMessageMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {animeId, episodeNumber, audio};
+  @override
+  DownloadedEpisode map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DownloadedEpisode(
+      animeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}anime_id'],
+      )!,
+      episodeNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}episode_number'],
+      )!,
+      audio: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}audio'],
+      )!,
+      episodeTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}episode_title'],
+      ),
+      episodeThumbnail: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}episode_thumbnail'],
+      ),
+      providerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_id'],
+      ),
+      quality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality'],
+      ),
+      localDir: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_dir'],
+      )!,
+      localVideoPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_video_path'],
+      )!,
+      subtitlesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}subtitles_json'],
+      )!,
+      introStart: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}intro_start'],
+      ),
+      introEnd: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}intro_end'],
+      ),
+      outroStart: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}outro_start'],
+      ),
+      outroEnd: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}outro_end'],
+      ),
+      totalBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_bytes'],
+      )!,
+      downloadedBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}downloaded_bytes'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      errorMessage: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error_message'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $DownloadedEpisodesTable createAlias(String alias) {
+    return $DownloadedEpisodesTable(attachedDatabase, alias);
+  }
+}
+
+class DownloadedEpisode extends DataClass
+    implements Insertable<DownloadedEpisode> {
+  final int animeId;
+  final int episodeNumber;
+
+  /// `'sub'` or `'dub'`.
+  final String audio;
+  final String? episodeTitle;
+  final String? episodeThumbnail;
+  final String? providerId;
+  final String? quality;
+
+  /// Directory containing `index.m3u8`/video, segments, and `.vtt` subtitles.
+  final String localDir;
+
+  /// Path to the playable local `.m3u8` or `.mp4` file.
+  final String localVideoPath;
+
+  /// JSON list of `{localPath, label, srclang, isDefault}`.
+  final String subtitlesJson;
+  final int? introStart;
+  final int? introEnd;
+  final int? outroStart;
+  final int? outroEnd;
+  final int totalBytes;
+  final int downloadedBytes;
+
+  /// `'queued'`, `'downloading'`, `'paused'`, `'completed'`, `'failed'`.
+  final String status;
+  final String? errorMessage;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const DownloadedEpisode({
+    required this.animeId,
+    required this.episodeNumber,
+    required this.audio,
+    this.episodeTitle,
+    this.episodeThumbnail,
+    this.providerId,
+    this.quality,
+    required this.localDir,
+    required this.localVideoPath,
+    required this.subtitlesJson,
+    this.introStart,
+    this.introEnd,
+    this.outroStart,
+    this.outroEnd,
+    required this.totalBytes,
+    required this.downloadedBytes,
+    required this.status,
+    this.errorMessage,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['anime_id'] = Variable<int>(animeId);
+    map['episode_number'] = Variable<int>(episodeNumber);
+    map['audio'] = Variable<String>(audio);
+    if (!nullToAbsent || episodeTitle != null) {
+      map['episode_title'] = Variable<String>(episodeTitle);
+    }
+    if (!nullToAbsent || episodeThumbnail != null) {
+      map['episode_thumbnail'] = Variable<String>(episodeThumbnail);
+    }
+    if (!nullToAbsent || providerId != null) {
+      map['provider_id'] = Variable<String>(providerId);
+    }
+    if (!nullToAbsent || quality != null) {
+      map['quality'] = Variable<String>(quality);
+    }
+    map['local_dir'] = Variable<String>(localDir);
+    map['local_video_path'] = Variable<String>(localVideoPath);
+    map['subtitles_json'] = Variable<String>(subtitlesJson);
+    if (!nullToAbsent || introStart != null) {
+      map['intro_start'] = Variable<int>(introStart);
+    }
+    if (!nullToAbsent || introEnd != null) {
+      map['intro_end'] = Variable<int>(introEnd);
+    }
+    if (!nullToAbsent || outroStart != null) {
+      map['outro_start'] = Variable<int>(outroStart);
+    }
+    if (!nullToAbsent || outroEnd != null) {
+      map['outro_end'] = Variable<int>(outroEnd);
+    }
+    map['total_bytes'] = Variable<int>(totalBytes);
+    map['downloaded_bytes'] = Variable<int>(downloadedBytes);
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || errorMessage != null) {
+      map['error_message'] = Variable<String>(errorMessage);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  DownloadedEpisodesCompanion toCompanion(bool nullToAbsent) {
+    return DownloadedEpisodesCompanion(
+      animeId: Value(animeId),
+      episodeNumber: Value(episodeNumber),
+      audio: Value(audio),
+      episodeTitle: episodeTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(episodeTitle),
+      episodeThumbnail: episodeThumbnail == null && nullToAbsent
+          ? const Value.absent()
+          : Value(episodeThumbnail),
+      providerId: providerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(providerId),
+      quality: quality == null && nullToAbsent
+          ? const Value.absent()
+          : Value(quality),
+      localDir: Value(localDir),
+      localVideoPath: Value(localVideoPath),
+      subtitlesJson: Value(subtitlesJson),
+      introStart: introStart == null && nullToAbsent
+          ? const Value.absent()
+          : Value(introStart),
+      introEnd: introEnd == null && nullToAbsent
+          ? const Value.absent()
+          : Value(introEnd),
+      outroStart: outroStart == null && nullToAbsent
+          ? const Value.absent()
+          : Value(outroStart),
+      outroEnd: outroEnd == null && nullToAbsent
+          ? const Value.absent()
+          : Value(outroEnd),
+      totalBytes: Value(totalBytes),
+      downloadedBytes: Value(downloadedBytes),
+      status: Value(status),
+      errorMessage: errorMessage == null && nullToAbsent
+          ? const Value.absent()
+          : Value(errorMessage),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory DownloadedEpisode.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DownloadedEpisode(
+      animeId: serializer.fromJson<int>(json['animeId']),
+      episodeNumber: serializer.fromJson<int>(json['episodeNumber']),
+      audio: serializer.fromJson<String>(json['audio']),
+      episodeTitle: serializer.fromJson<String?>(json['episodeTitle']),
+      episodeThumbnail: serializer.fromJson<String?>(json['episodeThumbnail']),
+      providerId: serializer.fromJson<String?>(json['providerId']),
+      quality: serializer.fromJson<String?>(json['quality']),
+      localDir: serializer.fromJson<String>(json['localDir']),
+      localVideoPath: serializer.fromJson<String>(json['localVideoPath']),
+      subtitlesJson: serializer.fromJson<String>(json['subtitlesJson']),
+      introStart: serializer.fromJson<int?>(json['introStart']),
+      introEnd: serializer.fromJson<int?>(json['introEnd']),
+      outroStart: serializer.fromJson<int?>(json['outroStart']),
+      outroEnd: serializer.fromJson<int?>(json['outroEnd']),
+      totalBytes: serializer.fromJson<int>(json['totalBytes']),
+      downloadedBytes: serializer.fromJson<int>(json['downloadedBytes']),
+      status: serializer.fromJson<String>(json['status']),
+      errorMessage: serializer.fromJson<String?>(json['errorMessage']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'animeId': serializer.toJson<int>(animeId),
+      'episodeNumber': serializer.toJson<int>(episodeNumber),
+      'audio': serializer.toJson<String>(audio),
+      'episodeTitle': serializer.toJson<String?>(episodeTitle),
+      'episodeThumbnail': serializer.toJson<String?>(episodeThumbnail),
+      'providerId': serializer.toJson<String?>(providerId),
+      'quality': serializer.toJson<String?>(quality),
+      'localDir': serializer.toJson<String>(localDir),
+      'localVideoPath': serializer.toJson<String>(localVideoPath),
+      'subtitlesJson': serializer.toJson<String>(subtitlesJson),
+      'introStart': serializer.toJson<int?>(introStart),
+      'introEnd': serializer.toJson<int?>(introEnd),
+      'outroStart': serializer.toJson<int?>(outroStart),
+      'outroEnd': serializer.toJson<int?>(outroEnd),
+      'totalBytes': serializer.toJson<int>(totalBytes),
+      'downloadedBytes': serializer.toJson<int>(downloadedBytes),
+      'status': serializer.toJson<String>(status),
+      'errorMessage': serializer.toJson<String?>(errorMessage),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  DownloadedEpisode copyWith({
+    int? animeId,
+    int? episodeNumber,
+    String? audio,
+    Value<String?> episodeTitle = const Value.absent(),
+    Value<String?> episodeThumbnail = const Value.absent(),
+    Value<String?> providerId = const Value.absent(),
+    Value<String?> quality = const Value.absent(),
+    String? localDir,
+    String? localVideoPath,
+    String? subtitlesJson,
+    Value<int?> introStart = const Value.absent(),
+    Value<int?> introEnd = const Value.absent(),
+    Value<int?> outroStart = const Value.absent(),
+    Value<int?> outroEnd = const Value.absent(),
+    int? totalBytes,
+    int? downloadedBytes,
+    String? status,
+    Value<String?> errorMessage = const Value.absent(),
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => DownloadedEpisode(
+    animeId: animeId ?? this.animeId,
+    episodeNumber: episodeNumber ?? this.episodeNumber,
+    audio: audio ?? this.audio,
+    episodeTitle: episodeTitle.present ? episodeTitle.value : this.episodeTitle,
+    episodeThumbnail: episodeThumbnail.present
+        ? episodeThumbnail.value
+        : this.episodeThumbnail,
+    providerId: providerId.present ? providerId.value : this.providerId,
+    quality: quality.present ? quality.value : this.quality,
+    localDir: localDir ?? this.localDir,
+    localVideoPath: localVideoPath ?? this.localVideoPath,
+    subtitlesJson: subtitlesJson ?? this.subtitlesJson,
+    introStart: introStart.present ? introStart.value : this.introStart,
+    introEnd: introEnd.present ? introEnd.value : this.introEnd,
+    outroStart: outroStart.present ? outroStart.value : this.outroStart,
+    outroEnd: outroEnd.present ? outroEnd.value : this.outroEnd,
+    totalBytes: totalBytes ?? this.totalBytes,
+    downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+    status: status ?? this.status,
+    errorMessage: errorMessage.present ? errorMessage.value : this.errorMessage,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  DownloadedEpisode copyWithCompanion(DownloadedEpisodesCompanion data) {
+    return DownloadedEpisode(
+      animeId: data.animeId.present ? data.animeId.value : this.animeId,
+      episodeNumber: data.episodeNumber.present
+          ? data.episodeNumber.value
+          : this.episodeNumber,
+      audio: data.audio.present ? data.audio.value : this.audio,
+      episodeTitle: data.episodeTitle.present
+          ? data.episodeTitle.value
+          : this.episodeTitle,
+      episodeThumbnail: data.episodeThumbnail.present
+          ? data.episodeThumbnail.value
+          : this.episodeThumbnail,
+      providerId: data.providerId.present
+          ? data.providerId.value
+          : this.providerId,
+      quality: data.quality.present ? data.quality.value : this.quality,
+      localDir: data.localDir.present ? data.localDir.value : this.localDir,
+      localVideoPath: data.localVideoPath.present
+          ? data.localVideoPath.value
+          : this.localVideoPath,
+      subtitlesJson: data.subtitlesJson.present
+          ? data.subtitlesJson.value
+          : this.subtitlesJson,
+      introStart: data.introStart.present
+          ? data.introStart.value
+          : this.introStart,
+      introEnd: data.introEnd.present ? data.introEnd.value : this.introEnd,
+      outroStart: data.outroStart.present
+          ? data.outroStart.value
+          : this.outroStart,
+      outroEnd: data.outroEnd.present ? data.outroEnd.value : this.outroEnd,
+      totalBytes: data.totalBytes.present
+          ? data.totalBytes.value
+          : this.totalBytes,
+      downloadedBytes: data.downloadedBytes.present
+          ? data.downloadedBytes.value
+          : this.downloadedBytes,
+      status: data.status.present ? data.status.value : this.status,
+      errorMessage: data.errorMessage.present
+          ? data.errorMessage.value
+          : this.errorMessage,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DownloadedEpisode(')
+          ..write('animeId: $animeId, ')
+          ..write('episodeNumber: $episodeNumber, ')
+          ..write('audio: $audio, ')
+          ..write('episodeTitle: $episodeTitle, ')
+          ..write('episodeThumbnail: $episodeThumbnail, ')
+          ..write('providerId: $providerId, ')
+          ..write('quality: $quality, ')
+          ..write('localDir: $localDir, ')
+          ..write('localVideoPath: $localVideoPath, ')
+          ..write('subtitlesJson: $subtitlesJson, ')
+          ..write('introStart: $introStart, ')
+          ..write('introEnd: $introEnd, ')
+          ..write('outroStart: $outroStart, ')
+          ..write('outroEnd: $outroEnd, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('downloadedBytes: $downloadedBytes, ')
+          ..write('status: $status, ')
+          ..write('errorMessage: $errorMessage, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    animeId,
+    episodeNumber,
+    audio,
+    episodeTitle,
+    episodeThumbnail,
+    providerId,
+    quality,
+    localDir,
+    localVideoPath,
+    subtitlesJson,
+    introStart,
+    introEnd,
+    outroStart,
+    outroEnd,
+    totalBytes,
+    downloadedBytes,
+    status,
+    errorMessage,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DownloadedEpisode &&
+          other.animeId == this.animeId &&
+          other.episodeNumber == this.episodeNumber &&
+          other.audio == this.audio &&
+          other.episodeTitle == this.episodeTitle &&
+          other.episodeThumbnail == this.episodeThumbnail &&
+          other.providerId == this.providerId &&
+          other.quality == this.quality &&
+          other.localDir == this.localDir &&
+          other.localVideoPath == this.localVideoPath &&
+          other.subtitlesJson == this.subtitlesJson &&
+          other.introStart == this.introStart &&
+          other.introEnd == this.introEnd &&
+          other.outroStart == this.outroStart &&
+          other.outroEnd == this.outroEnd &&
+          other.totalBytes == this.totalBytes &&
+          other.downloadedBytes == this.downloadedBytes &&
+          other.status == this.status &&
+          other.errorMessage == this.errorMessage &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class DownloadedEpisodesCompanion extends UpdateCompanion<DownloadedEpisode> {
+  final Value<int> animeId;
+  final Value<int> episodeNumber;
+  final Value<String> audio;
+  final Value<String?> episodeTitle;
+  final Value<String?> episodeThumbnail;
+  final Value<String?> providerId;
+  final Value<String?> quality;
+  final Value<String> localDir;
+  final Value<String> localVideoPath;
+  final Value<String> subtitlesJson;
+  final Value<int?> introStart;
+  final Value<int?> introEnd;
+  final Value<int?> outroStart;
+  final Value<int?> outroEnd;
+  final Value<int> totalBytes;
+  final Value<int> downloadedBytes;
+  final Value<String> status;
+  final Value<String?> errorMessage;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const DownloadedEpisodesCompanion({
+    this.animeId = const Value.absent(),
+    this.episodeNumber = const Value.absent(),
+    this.audio = const Value.absent(),
+    this.episodeTitle = const Value.absent(),
+    this.episodeThumbnail = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.localDir = const Value.absent(),
+    this.localVideoPath = const Value.absent(),
+    this.subtitlesJson = const Value.absent(),
+    this.introStart = const Value.absent(),
+    this.introEnd = const Value.absent(),
+    this.outroStart = const Value.absent(),
+    this.outroEnd = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.downloadedBytes = const Value.absent(),
+    this.status = const Value.absent(),
+    this.errorMessage = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DownloadedEpisodesCompanion.insert({
+    required int animeId,
+    required int episodeNumber,
+    this.audio = const Value.absent(),
+    this.episodeTitle = const Value.absent(),
+    this.episodeThumbnail = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.quality = const Value.absent(),
+    required String localDir,
+    required String localVideoPath,
+    this.subtitlesJson = const Value.absent(),
+    this.introStart = const Value.absent(),
+    this.introEnd = const Value.absent(),
+    this.outroStart = const Value.absent(),
+    this.outroEnd = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.downloadedBytes = const Value.absent(),
+    this.status = const Value.absent(),
+    this.errorMessage = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : animeId = Value(animeId),
+       episodeNumber = Value(episodeNumber),
+       localDir = Value(localDir),
+       localVideoPath = Value(localVideoPath);
+  static Insertable<DownloadedEpisode> custom({
+    Expression<int>? animeId,
+    Expression<int>? episodeNumber,
+    Expression<String>? audio,
+    Expression<String>? episodeTitle,
+    Expression<String>? episodeThumbnail,
+    Expression<String>? providerId,
+    Expression<String>? quality,
+    Expression<String>? localDir,
+    Expression<String>? localVideoPath,
+    Expression<String>? subtitlesJson,
+    Expression<int>? introStart,
+    Expression<int>? introEnd,
+    Expression<int>? outroStart,
+    Expression<int>? outroEnd,
+    Expression<int>? totalBytes,
+    Expression<int>? downloadedBytes,
+    Expression<String>? status,
+    Expression<String>? errorMessage,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (animeId != null) 'anime_id': animeId,
+      if (episodeNumber != null) 'episode_number': episodeNumber,
+      if (audio != null) 'audio': audio,
+      if (episodeTitle != null) 'episode_title': episodeTitle,
+      if (episodeThumbnail != null) 'episode_thumbnail': episodeThumbnail,
+      if (providerId != null) 'provider_id': providerId,
+      if (quality != null) 'quality': quality,
+      if (localDir != null) 'local_dir': localDir,
+      if (localVideoPath != null) 'local_video_path': localVideoPath,
+      if (subtitlesJson != null) 'subtitles_json': subtitlesJson,
+      if (introStart != null) 'intro_start': introStart,
+      if (introEnd != null) 'intro_end': introEnd,
+      if (outroStart != null) 'outro_start': outroStart,
+      if (outroEnd != null) 'outro_end': outroEnd,
+      if (totalBytes != null) 'total_bytes': totalBytes,
+      if (downloadedBytes != null) 'downloaded_bytes': downloadedBytes,
+      if (status != null) 'status': status,
+      if (errorMessage != null) 'error_message': errorMessage,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DownloadedEpisodesCompanion copyWith({
+    Value<int>? animeId,
+    Value<int>? episodeNumber,
+    Value<String>? audio,
+    Value<String?>? episodeTitle,
+    Value<String?>? episodeThumbnail,
+    Value<String?>? providerId,
+    Value<String?>? quality,
+    Value<String>? localDir,
+    Value<String>? localVideoPath,
+    Value<String>? subtitlesJson,
+    Value<int?>? introStart,
+    Value<int?>? introEnd,
+    Value<int?>? outroStart,
+    Value<int?>? outroEnd,
+    Value<int>? totalBytes,
+    Value<int>? downloadedBytes,
+    Value<String>? status,
+    Value<String?>? errorMessage,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return DownloadedEpisodesCompanion(
+      animeId: animeId ?? this.animeId,
+      episodeNumber: episodeNumber ?? this.episodeNumber,
+      audio: audio ?? this.audio,
+      episodeTitle: episodeTitle ?? this.episodeTitle,
+      episodeThumbnail: episodeThumbnail ?? this.episodeThumbnail,
+      providerId: providerId ?? this.providerId,
+      quality: quality ?? this.quality,
+      localDir: localDir ?? this.localDir,
+      localVideoPath: localVideoPath ?? this.localVideoPath,
+      subtitlesJson: subtitlesJson ?? this.subtitlesJson,
+      introStart: introStart ?? this.introStart,
+      introEnd: introEnd ?? this.introEnd,
+      outroStart: outroStart ?? this.outroStart,
+      outroEnd: outroEnd ?? this.outroEnd,
+      totalBytes: totalBytes ?? this.totalBytes,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      status: status ?? this.status,
+      errorMessage: errorMessage ?? this.errorMessage,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (animeId.present) {
+      map['anime_id'] = Variable<int>(animeId.value);
+    }
+    if (episodeNumber.present) {
+      map['episode_number'] = Variable<int>(episodeNumber.value);
+    }
+    if (audio.present) {
+      map['audio'] = Variable<String>(audio.value);
+    }
+    if (episodeTitle.present) {
+      map['episode_title'] = Variable<String>(episodeTitle.value);
+    }
+    if (episodeThumbnail.present) {
+      map['episode_thumbnail'] = Variable<String>(episodeThumbnail.value);
+    }
+    if (providerId.present) {
+      map['provider_id'] = Variable<String>(providerId.value);
+    }
+    if (quality.present) {
+      map['quality'] = Variable<String>(quality.value);
+    }
+    if (localDir.present) {
+      map['local_dir'] = Variable<String>(localDir.value);
+    }
+    if (localVideoPath.present) {
+      map['local_video_path'] = Variable<String>(localVideoPath.value);
+    }
+    if (subtitlesJson.present) {
+      map['subtitles_json'] = Variable<String>(subtitlesJson.value);
+    }
+    if (introStart.present) {
+      map['intro_start'] = Variable<int>(introStart.value);
+    }
+    if (introEnd.present) {
+      map['intro_end'] = Variable<int>(introEnd.value);
+    }
+    if (outroStart.present) {
+      map['outro_start'] = Variable<int>(outroStart.value);
+    }
+    if (outroEnd.present) {
+      map['outro_end'] = Variable<int>(outroEnd.value);
+    }
+    if (totalBytes.present) {
+      map['total_bytes'] = Variable<int>(totalBytes.value);
+    }
+    if (downloadedBytes.present) {
+      map['downloaded_bytes'] = Variable<int>(downloadedBytes.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (errorMessage.present) {
+      map['error_message'] = Variable<String>(errorMessage.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DownloadedEpisodesCompanion(')
+          ..write('animeId: $animeId, ')
+          ..write('episodeNumber: $episodeNumber, ')
+          ..write('audio: $audio, ')
+          ..write('episodeTitle: $episodeTitle, ')
+          ..write('episodeThumbnail: $episodeThumbnail, ')
+          ..write('providerId: $providerId, ')
+          ..write('quality: $quality, ')
+          ..write('localDir: $localDir, ')
+          ..write('localVideoPath: $localVideoPath, ')
+          ..write('subtitlesJson: $subtitlesJson, ')
+          ..write('introStart: $introStart, ')
+          ..write('introEnd: $introEnd, ')
+          ..write('outroStart: $outroStart, ')
+          ..write('outroEnd: $outroEnd, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('downloadedBytes: $downloadedBytes, ')
+          ..write('status: $status, ')
+          ..write('errorMessage: $errorMessage, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CachedAnimeDetailsTable extends CachedAnimeDetails
+    with TableInfo<$CachedAnimeDetailsTable, CachedAnimeDetail> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedAnimeDetailsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _animeIdMeta = const VerificationMeta(
+    'animeId',
+  );
+  @override
+  late final GeneratedColumn<int> animeId = GeneratedColumn<int>(
+    'anime_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _detailsJsonMeta = const VerificationMeta(
+    'detailsJson',
+  );
+  @override
+  late final GeneratedColumn<String> detailsJson = GeneratedColumn<String>(
+    'details_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [animeId, detailsJson, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_anime_details';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedAnimeDetail> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('anime_id')) {
+      context.handle(
+        _animeIdMeta,
+        animeId.isAcceptableOrUnknown(data['anime_id']!, _animeIdMeta),
+      );
+    }
+    if (data.containsKey('details_json')) {
+      context.handle(
+        _detailsJsonMeta,
+        detailsJson.isAcceptableOrUnknown(
+          data['details_json']!,
+          _detailsJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_detailsJsonMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {animeId};
+  @override
+  CachedAnimeDetail map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedAnimeDetail(
+      animeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}anime_id'],
+      )!,
+      detailsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}details_json'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $CachedAnimeDetailsTable createAlias(String alias) {
+    return $CachedAnimeDetailsTable(attachedDatabase, alias);
+  }
+}
+
+class CachedAnimeDetail extends DataClass
+    implements Insertable<CachedAnimeDetail> {
+  final int animeId;
+  final String detailsJson;
+  final DateTime updatedAt;
+  const CachedAnimeDetail({
+    required this.animeId,
+    required this.detailsJson,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['anime_id'] = Variable<int>(animeId);
+    map['details_json'] = Variable<String>(detailsJson);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  CachedAnimeDetailsCompanion toCompanion(bool nullToAbsent) {
+    return CachedAnimeDetailsCompanion(
+      animeId: Value(animeId),
+      detailsJson: Value(detailsJson),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory CachedAnimeDetail.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedAnimeDetail(
+      animeId: serializer.fromJson<int>(json['animeId']),
+      detailsJson: serializer.fromJson<String>(json['detailsJson']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'animeId': serializer.toJson<int>(animeId),
+      'detailsJson': serializer.toJson<String>(detailsJson),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  CachedAnimeDetail copyWith({
+    int? animeId,
+    String? detailsJson,
+    DateTime? updatedAt,
+  }) => CachedAnimeDetail(
+    animeId: animeId ?? this.animeId,
+    detailsJson: detailsJson ?? this.detailsJson,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  CachedAnimeDetail copyWithCompanion(CachedAnimeDetailsCompanion data) {
+    return CachedAnimeDetail(
+      animeId: data.animeId.present ? data.animeId.value : this.animeId,
+      detailsJson: data.detailsJson.present
+          ? data.detailsJson.value
+          : this.detailsJson,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedAnimeDetail(')
+          ..write('animeId: $animeId, ')
+          ..write('detailsJson: $detailsJson, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(animeId, detailsJson, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedAnimeDetail &&
+          other.animeId == this.animeId &&
+          other.detailsJson == this.detailsJson &&
+          other.updatedAt == this.updatedAt);
+}
+
+class CachedAnimeDetailsCompanion extends UpdateCompanion<CachedAnimeDetail> {
+  final Value<int> animeId;
+  final Value<String> detailsJson;
+  final Value<DateTime> updatedAt;
+  const CachedAnimeDetailsCompanion({
+    this.animeId = const Value.absent(),
+    this.detailsJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  CachedAnimeDetailsCompanion.insert({
+    this.animeId = const Value.absent(),
+    required String detailsJson,
+    this.updatedAt = const Value.absent(),
+  }) : detailsJson = Value(detailsJson);
+  static Insertable<CachedAnimeDetail> custom({
+    Expression<int>? animeId,
+    Expression<String>? detailsJson,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (animeId != null) 'anime_id': animeId,
+      if (detailsJson != null) 'details_json': detailsJson,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  CachedAnimeDetailsCompanion copyWith({
+    Value<int>? animeId,
+    Value<String>? detailsJson,
+    Value<DateTime>? updatedAt,
+  }) {
+    return CachedAnimeDetailsCompanion(
+      animeId: animeId ?? this.animeId,
+      detailsJson: detailsJson ?? this.detailsJson,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (animeId.present) {
+      map['anime_id'] = Variable<int>(animeId.value);
+    }
+    if (detailsJson.present) {
+      map['details_json'] = Variable<String>(detailsJson.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedAnimeDetailsCompanion(')
+          ..write('animeId: $animeId, ')
+          ..write('detailsJson: $detailsJson, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CachedProviderEpisodesTable extends CachedProviderEpisodes
+    with TableInfo<$CachedProviderEpisodesTable, CachedProviderEpisode> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedProviderEpisodesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _animeIdMeta = const VerificationMeta(
+    'animeId',
+  );
+  @override
+  late final GeneratedColumn<int> animeId = GeneratedColumn<int>(
+    'anime_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _providerIdMeta = const VerificationMeta(
+    'providerId',
+  );
+  @override
+  late final GeneratedColumn<String> providerId = GeneratedColumn<String>(
+    'provider_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _providerTitleMeta = const VerificationMeta(
+    'providerTitle',
+  );
+  @override
+  late final GeneratedColumn<String> providerTitle = GeneratedColumn<String>(
+    'provider_title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _matchScoreMeta = const VerificationMeta(
+    'matchScore',
+  );
+  @override
+  late final GeneratedColumn<double> matchScore = GeneratedColumn<double>(
+    'match_score',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1.0),
+  );
+  static const VerificationMeta _episodesJsonMeta = const VerificationMeta(
+    'episodesJson',
+  );
+  @override
+  late final GeneratedColumn<String> episodesJson = GeneratedColumn<String>(
+    'episodes_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    animeId,
+    providerId,
+    providerTitle,
+    matchScore,
+    episodesJson,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_provider_episodes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedProviderEpisode> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('anime_id')) {
+      context.handle(
+        _animeIdMeta,
+        animeId.isAcceptableOrUnknown(data['anime_id']!, _animeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_animeIdMeta);
+    }
+    if (data.containsKey('provider_id')) {
+      context.handle(
+        _providerIdMeta,
+        providerId.isAcceptableOrUnknown(data['provider_id']!, _providerIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_providerIdMeta);
+    }
+    if (data.containsKey('provider_title')) {
+      context.handle(
+        _providerTitleMeta,
+        providerTitle.isAcceptableOrUnknown(
+          data['provider_title']!,
+          _providerTitleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('match_score')) {
+      context.handle(
+        _matchScoreMeta,
+        matchScore.isAcceptableOrUnknown(data['match_score']!, _matchScoreMeta),
+      );
+    }
+    if (data.containsKey('episodes_json')) {
+      context.handle(
+        _episodesJsonMeta,
+        episodesJson.isAcceptableOrUnknown(
+          data['episodes_json']!,
+          _episodesJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_episodesJsonMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {animeId, providerId};
+  @override
+  CachedProviderEpisode map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedProviderEpisode(
+      animeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}anime_id'],
+      )!,
+      providerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_id'],
+      )!,
+      providerTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_title'],
+      )!,
+      matchScore: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}match_score'],
+      )!,
+      episodesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}episodes_json'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $CachedProviderEpisodesTable createAlias(String alias) {
+    return $CachedProviderEpisodesTable(attachedDatabase, alias);
+  }
+}
+
+class CachedProviderEpisode extends DataClass
+    implements Insertable<CachedProviderEpisode> {
+  final int animeId;
+  final String providerId;
+  final String providerTitle;
+  final double matchScore;
+  final String episodesJson;
+  final DateTime updatedAt;
+  const CachedProviderEpisode({
+    required this.animeId,
+    required this.providerId,
+    required this.providerTitle,
+    required this.matchScore,
+    required this.episodesJson,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['anime_id'] = Variable<int>(animeId);
+    map['provider_id'] = Variable<String>(providerId);
+    map['provider_title'] = Variable<String>(providerTitle);
+    map['match_score'] = Variable<double>(matchScore);
+    map['episodes_json'] = Variable<String>(episodesJson);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  CachedProviderEpisodesCompanion toCompanion(bool nullToAbsent) {
+    return CachedProviderEpisodesCompanion(
+      animeId: Value(animeId),
+      providerId: Value(providerId),
+      providerTitle: Value(providerTitle),
+      matchScore: Value(matchScore),
+      episodesJson: Value(episodesJson),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory CachedProviderEpisode.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedProviderEpisode(
+      animeId: serializer.fromJson<int>(json['animeId']),
+      providerId: serializer.fromJson<String>(json['providerId']),
+      providerTitle: serializer.fromJson<String>(json['providerTitle']),
+      matchScore: serializer.fromJson<double>(json['matchScore']),
+      episodesJson: serializer.fromJson<String>(json['episodesJson']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'animeId': serializer.toJson<int>(animeId),
+      'providerId': serializer.toJson<String>(providerId),
+      'providerTitle': serializer.toJson<String>(providerTitle),
+      'matchScore': serializer.toJson<double>(matchScore),
+      'episodesJson': serializer.toJson<String>(episodesJson),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  CachedProviderEpisode copyWith({
+    int? animeId,
+    String? providerId,
+    String? providerTitle,
+    double? matchScore,
+    String? episodesJson,
+    DateTime? updatedAt,
+  }) => CachedProviderEpisode(
+    animeId: animeId ?? this.animeId,
+    providerId: providerId ?? this.providerId,
+    providerTitle: providerTitle ?? this.providerTitle,
+    matchScore: matchScore ?? this.matchScore,
+    episodesJson: episodesJson ?? this.episodesJson,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  CachedProviderEpisode copyWithCompanion(
+    CachedProviderEpisodesCompanion data,
+  ) {
+    return CachedProviderEpisode(
+      animeId: data.animeId.present ? data.animeId.value : this.animeId,
+      providerId: data.providerId.present
+          ? data.providerId.value
+          : this.providerId,
+      providerTitle: data.providerTitle.present
+          ? data.providerTitle.value
+          : this.providerTitle,
+      matchScore: data.matchScore.present
+          ? data.matchScore.value
+          : this.matchScore,
+      episodesJson: data.episodesJson.present
+          ? data.episodesJson.value
+          : this.episodesJson,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedProviderEpisode(')
+          ..write('animeId: $animeId, ')
+          ..write('providerId: $providerId, ')
+          ..write('providerTitle: $providerTitle, ')
+          ..write('matchScore: $matchScore, ')
+          ..write('episodesJson: $episodesJson, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    animeId,
+    providerId,
+    providerTitle,
+    matchScore,
+    episodesJson,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedProviderEpisode &&
+          other.animeId == this.animeId &&
+          other.providerId == this.providerId &&
+          other.providerTitle == this.providerTitle &&
+          other.matchScore == this.matchScore &&
+          other.episodesJson == this.episodesJson &&
+          other.updatedAt == this.updatedAt);
+}
+
+class CachedProviderEpisodesCompanion
+    extends UpdateCompanion<CachedProviderEpisode> {
+  final Value<int> animeId;
+  final Value<String> providerId;
+  final Value<String> providerTitle;
+  final Value<double> matchScore;
+  final Value<String> episodesJson;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const CachedProviderEpisodesCompanion({
+    this.animeId = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.providerTitle = const Value.absent(),
+    this.matchScore = const Value.absent(),
+    this.episodesJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedProviderEpisodesCompanion.insert({
+    required int animeId,
+    required String providerId,
+    this.providerTitle = const Value.absent(),
+    this.matchScore = const Value.absent(),
+    required String episodesJson,
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : animeId = Value(animeId),
+       providerId = Value(providerId),
+       episodesJson = Value(episodesJson);
+  static Insertable<CachedProviderEpisode> custom({
+    Expression<int>? animeId,
+    Expression<String>? providerId,
+    Expression<String>? providerTitle,
+    Expression<double>? matchScore,
+    Expression<String>? episodesJson,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (animeId != null) 'anime_id': animeId,
+      if (providerId != null) 'provider_id': providerId,
+      if (providerTitle != null) 'provider_title': providerTitle,
+      if (matchScore != null) 'match_score': matchScore,
+      if (episodesJson != null) 'episodes_json': episodesJson,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedProviderEpisodesCompanion copyWith({
+    Value<int>? animeId,
+    Value<String>? providerId,
+    Value<String>? providerTitle,
+    Value<double>? matchScore,
+    Value<String>? episodesJson,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return CachedProviderEpisodesCompanion(
+      animeId: animeId ?? this.animeId,
+      providerId: providerId ?? this.providerId,
+      providerTitle: providerTitle ?? this.providerTitle,
+      matchScore: matchScore ?? this.matchScore,
+      episodesJson: episodesJson ?? this.episodesJson,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (animeId.present) {
+      map['anime_id'] = Variable<int>(animeId.value);
+    }
+    if (providerId.present) {
+      map['provider_id'] = Variable<String>(providerId.value);
+    }
+    if (providerTitle.present) {
+      map['provider_title'] = Variable<String>(providerTitle.value);
+    }
+    if (matchScore.present) {
+      map['match_score'] = Variable<double>(matchScore.value);
+    }
+    if (episodesJson.present) {
+      map['episodes_json'] = Variable<String>(episodesJson.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedProviderEpisodesCompanion(')
+          ..write('animeId: $animeId, ')
+          ..write('providerId: $providerId, ')
+          ..write('providerTitle: $providerTitle, ')
+          ..write('matchScore: $matchScore, ')
+          ..write('episodesJson: $episodesJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5376,6 +7644,15 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $InstalledExtensionsTable(this);
   late final $ExtensionRepositoriesTable extensionRepositories =
       $ExtensionRepositoriesTable(this);
+  late final $DailyWatchStatsTable dailyWatchStats = $DailyWatchStatsTable(
+    this,
+  );
+  late final $DownloadedEpisodesTable downloadedEpisodes =
+      $DownloadedEpisodesTable(this);
+  late final $CachedAnimeDetailsTable cachedAnimeDetails =
+      $CachedAnimeDetailsTable(this);
+  late final $CachedProviderEpisodesTable cachedProviderEpisodes =
+      $CachedProviderEpisodesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5390,6 +7667,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     episodeSubscriptions,
     installedExtensions,
     extensionRepositories,
+    dailyWatchStats,
+    downloadedEpisodes,
+    cachedAnimeDetails,
+    cachedProviderEpisodes,
   ];
 }
 
@@ -5505,6 +7786,47 @@ final class $$AnimeRecordsTableReferences
 
     final cache = $_typedResult.readTableOrNull(
       _animePreferencesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$DailyWatchStatsTable, List<DailyWatchStat>>
+  _dailyWatchStatsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.dailyWatchStats,
+    aliasName: 'anime_records__id__daily_watch_stats__anime_id',
+  );
+
+  $$DailyWatchStatsTableProcessedTableManager get dailyWatchStatsRefs {
+    final manager = $$DailyWatchStatsTableTableManager(
+      $_db,
+      $_db.dailyWatchStats,
+    ).filter((f) => f.animeId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _dailyWatchStatsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$DownloadedEpisodesTable, List<DownloadedEpisode>>
+  _downloadedEpisodesRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.downloadedEpisodes,
+        aliasName: 'anime_records__id__downloaded_episodes__anime_id',
+      );
+
+  $$DownloadedEpisodesTableProcessedTableManager get downloadedEpisodesRefs {
+    final manager = $$DownloadedEpisodesTableTableManager(
+      $_db,
+      $_db.downloadedEpisodes,
+    ).filter((f) => f.animeId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _downloadedEpisodesRefsTable($_db),
     );
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
@@ -5682,6 +8004,56 @@ class $$AnimeRecordsTableFilterComposer
           }) => $$AnimePreferencesTableFilterComposer(
             $db: $db,
             $table: $db.animePreferences,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> dailyWatchStatsRefs(
+    Expression<bool> Function($$DailyWatchStatsTableFilterComposer f) f,
+  ) {
+    final $$DailyWatchStatsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.dailyWatchStats,
+      getReferencedColumn: (t) => t.animeId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DailyWatchStatsTableFilterComposer(
+            $db: $db,
+            $table: $db.dailyWatchStats,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> downloadedEpisodesRefs(
+    Expression<bool> Function($$DownloadedEpisodesTableFilterComposer f) f,
+  ) {
+    final $$DownloadedEpisodesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.downloadedEpisodes,
+      getReferencedColumn: (t) => t.animeId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DownloadedEpisodesTableFilterComposer(
+            $db: $db,
+            $table: $db.downloadedEpisodes,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5933,6 +8305,57 @@ class $$AnimeRecordsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> dailyWatchStatsRefs<T extends Object>(
+    Expression<T> Function($$DailyWatchStatsTableAnnotationComposer a) f,
+  ) {
+    final $$DailyWatchStatsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.dailyWatchStats,
+      getReferencedColumn: (t) => t.animeId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DailyWatchStatsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.dailyWatchStats,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> downloadedEpisodesRefs<T extends Object>(
+    Expression<T> Function($$DownloadedEpisodesTableAnnotationComposer a) f,
+  ) {
+    final $$DownloadedEpisodesTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.downloadedEpisodes,
+          getReferencedColumn: (t) => t.animeId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$DownloadedEpisodesTableAnnotationComposer(
+                $db: $db,
+                $table: $db.downloadedEpisodes,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
 }
 
 class $$AnimeRecordsTableTableManager
@@ -5953,6 +8376,8 @@ class $$AnimeRecordsTableTableManager
             bool episodeProgressRefs,
             bool collectionEntriesRefs,
             bool animePreferencesRefs,
+            bool dailyWatchStatsRefs,
+            bool downloadedEpisodesRefs,
           })
         > {
   $$AnimeRecordsTableTableManager(_$AppDatabase db, $AnimeRecordsTable table)
@@ -6044,6 +8469,8 @@ class $$AnimeRecordsTableTableManager
                 episodeProgressRefs = false,
                 collectionEntriesRefs = false,
                 animePreferencesRefs = false,
+                dailyWatchStatsRefs = false,
+                downloadedEpisodesRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -6052,6 +8479,8 @@ class $$AnimeRecordsTableTableManager
                     if (episodeProgressRefs) db.episodeProgress,
                     if (collectionEntriesRefs) db.collectionEntries,
                     if (animePreferencesRefs) db.animePreferences,
+                    if (dailyWatchStatsRefs) db.dailyWatchStats,
+                    if (downloadedEpisodesRefs) db.downloadedEpisodes,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -6136,6 +8565,46 @@ class $$AnimeRecordsTableTableManager
                           referencedColumn: 'anime_id',
                           typedResults: items,
                         ),
+                      if (dailyWatchStatsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          AnimeRecord,
+                          $AnimeRecordsTable,
+                          DailyWatchStat,
+                          $DailyWatchStatsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$AnimeRecordsTableReferences
+                              ._dailyWatchStatsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$AnimeRecordsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).dailyWatchStatsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'anime_id',
+                          typedResults: items,
+                        ),
+                      if (downloadedEpisodesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          AnimeRecord,
+                          $AnimeRecordsTable,
+                          DownloadedEpisode,
+                          $DownloadedEpisodesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$AnimeRecordsTableReferences
+                              ._downloadedEpisodesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$AnimeRecordsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).downloadedEpisodesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'anime_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -6161,6 +8630,8 @@ typedef $$AnimeRecordsTableProcessedTableManager =
         bool episodeProgressRefs,
         bool collectionEntriesRefs,
         bool animePreferencesRefs,
+        bool dailyWatchStatsRefs,
+        bool downloadedEpisodesRefs,
       })
     >;
 typedef $$WatchHistoryTableCreateCompanionBuilder =
@@ -9136,6 +11607,1429 @@ typedef $$ExtensionRepositoriesTableProcessedTableManager =
       ExtensionRepository,
       PrefetchHooks Function()
     >;
+typedef $$DailyWatchStatsTableCreateCompanionBuilder =
+    DailyWatchStatsCompanion Function({
+      required String dateKey,
+      required int animeId,
+      Value<int> watchedMs,
+      Value<int> subWatchedMs,
+      Value<int> dubWatchedMs,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$DailyWatchStatsTableUpdateCompanionBuilder =
+    DailyWatchStatsCompanion Function({
+      Value<String> dateKey,
+      Value<int> animeId,
+      Value<int> watchedMs,
+      Value<int> subWatchedMs,
+      Value<int> dubWatchedMs,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+final class $$DailyWatchStatsTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $DailyWatchStatsTable, DailyWatchStat> {
+  $$DailyWatchStatsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $AnimeRecordsTable _animeIdTable(_$AppDatabase db) => db.animeRecords
+      .createAlias('daily_watch_stats__anime_id__anime_records__id');
+
+  $$AnimeRecordsTableProcessedTableManager get animeId {
+    final $_column = $_itemColumn<int>('anime_id')!;
+
+    final manager = $$AnimeRecordsTableTableManager(
+      $_db,
+      $_db.animeRecords,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_animeIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$DailyWatchStatsTableFilterComposer
+    extends Composer<_$AppDatabase, $DailyWatchStatsTable> {
+  $$DailyWatchStatsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get dateKey => $composableBuilder(
+    column: $table.dateKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get watchedMs => $composableBuilder(
+    column: $table.watchedMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get subWatchedMs => $composableBuilder(
+    column: $table.subWatchedMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dubWatchedMs => $composableBuilder(
+    column: $table.dubWatchedMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$AnimeRecordsTableFilterComposer get animeId {
+    final $$AnimeRecordsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeRecordsTableFilterComposer(
+            $db: $db,
+            $table: $db.animeRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DailyWatchStatsTableOrderingComposer
+    extends Composer<_$AppDatabase, $DailyWatchStatsTable> {
+  $$DailyWatchStatsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get dateKey => $composableBuilder(
+    column: $table.dateKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get watchedMs => $composableBuilder(
+    column: $table.watchedMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get subWatchedMs => $composableBuilder(
+    column: $table.subWatchedMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dubWatchedMs => $composableBuilder(
+    column: $table.dubWatchedMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$AnimeRecordsTableOrderingComposer get animeId {
+    final $$AnimeRecordsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeRecordsTableOrderingComposer(
+            $db: $db,
+            $table: $db.animeRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DailyWatchStatsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DailyWatchStatsTable> {
+  $$DailyWatchStatsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get dateKey =>
+      $composableBuilder(column: $table.dateKey, builder: (column) => column);
+
+  GeneratedColumn<int> get watchedMs =>
+      $composableBuilder(column: $table.watchedMs, builder: (column) => column);
+
+  GeneratedColumn<int> get subWatchedMs => $composableBuilder(
+    column: $table.subWatchedMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get dubWatchedMs => $composableBuilder(
+    column: $table.dubWatchedMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  $$AnimeRecordsTableAnnotationComposer get animeId {
+    final $$AnimeRecordsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeRecordsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.animeRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DailyWatchStatsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DailyWatchStatsTable,
+          DailyWatchStat,
+          $$DailyWatchStatsTableFilterComposer,
+          $$DailyWatchStatsTableOrderingComposer,
+          $$DailyWatchStatsTableAnnotationComposer,
+          $$DailyWatchStatsTableCreateCompanionBuilder,
+          $$DailyWatchStatsTableUpdateCompanionBuilder,
+          (DailyWatchStat, $$DailyWatchStatsTableReferences),
+          DailyWatchStat,
+          PrefetchHooks Function({bool animeId})
+        > {
+  $$DailyWatchStatsTableTableManager(
+    _$AppDatabase db,
+    $DailyWatchStatsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DailyWatchStatsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DailyWatchStatsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DailyWatchStatsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> dateKey = const Value.absent(),
+                Value<int> animeId = const Value.absent(),
+                Value<int> watchedMs = const Value.absent(),
+                Value<int> subWatchedMs = const Value.absent(),
+                Value<int> dubWatchedMs = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DailyWatchStatsCompanion(
+                dateKey: dateKey,
+                animeId: animeId,
+                watchedMs: watchedMs,
+                subWatchedMs: subWatchedMs,
+                dubWatchedMs: dubWatchedMs,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String dateKey,
+                required int animeId,
+                Value<int> watchedMs = const Value.absent(),
+                Value<int> subWatchedMs = const Value.absent(),
+                Value<int> dubWatchedMs = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DailyWatchStatsCompanion.insert(
+                dateKey: dateKey,
+                animeId: animeId,
+                watchedMs: watchedMs,
+                subWatchedMs: subWatchedMs,
+                dubWatchedMs: dubWatchedMs,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DailyWatchStatsTable, DailyWatchStat>(table),
+                  $$DailyWatchStatsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({animeId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (animeId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.animeId,
+                        referencedTable: $$DailyWatchStatsTableReferences
+                            ._animeIdTable(db),
+                        referencedColumn: $$DailyWatchStatsTableReferences
+                            ._animeIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$DailyWatchStatsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DailyWatchStatsTable,
+      DailyWatchStat,
+      $$DailyWatchStatsTableFilterComposer,
+      $$DailyWatchStatsTableOrderingComposer,
+      $$DailyWatchStatsTableAnnotationComposer,
+      $$DailyWatchStatsTableCreateCompanionBuilder,
+      $$DailyWatchStatsTableUpdateCompanionBuilder,
+      (DailyWatchStat, $$DailyWatchStatsTableReferences),
+      DailyWatchStat,
+      PrefetchHooks Function({bool animeId})
+    >;
+typedef $$DownloadedEpisodesTableCreateCompanionBuilder =
+    DownloadedEpisodesCompanion Function({
+      required int animeId,
+      required int episodeNumber,
+      Value<String> audio,
+      Value<String?> episodeTitle,
+      Value<String?> episodeThumbnail,
+      Value<String?> providerId,
+      Value<String?> quality,
+      required String localDir,
+      required String localVideoPath,
+      Value<String> subtitlesJson,
+      Value<int?> introStart,
+      Value<int?> introEnd,
+      Value<int?> outroStart,
+      Value<int?> outroEnd,
+      Value<int> totalBytes,
+      Value<int> downloadedBytes,
+      Value<String> status,
+      Value<String?> errorMessage,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$DownloadedEpisodesTableUpdateCompanionBuilder =
+    DownloadedEpisodesCompanion Function({
+      Value<int> animeId,
+      Value<int> episodeNumber,
+      Value<String> audio,
+      Value<String?> episodeTitle,
+      Value<String?> episodeThumbnail,
+      Value<String?> providerId,
+      Value<String?> quality,
+      Value<String> localDir,
+      Value<String> localVideoPath,
+      Value<String> subtitlesJson,
+      Value<int?> introStart,
+      Value<int?> introEnd,
+      Value<int?> outroStart,
+      Value<int?> outroEnd,
+      Value<int> totalBytes,
+      Value<int> downloadedBytes,
+      Value<String> status,
+      Value<String?> errorMessage,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+final class $$DownloadedEpisodesTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $DownloadedEpisodesTable,
+          DownloadedEpisode
+        > {
+  $$DownloadedEpisodesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $AnimeRecordsTable _animeIdTable(_$AppDatabase db) => db.animeRecords
+      .createAlias('downloaded_episodes__anime_id__anime_records__id');
+
+  $$AnimeRecordsTableProcessedTableManager get animeId {
+    final $_column = $_itemColumn<int>('anime_id')!;
+
+    final manager = $$AnimeRecordsTableTableManager(
+      $_db,
+      $_db.animeRecords,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_animeIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$DownloadedEpisodesTableFilterComposer
+    extends Composer<_$AppDatabase, $DownloadedEpisodesTable> {
+  $$DownloadedEpisodesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get episodeNumber => $composableBuilder(
+    column: $table.episodeNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get audio => $composableBuilder(
+    column: $table.audio,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get episodeTitle => $composableBuilder(
+    column: $table.episodeTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get episodeThumbnail => $composableBuilder(
+    column: $table.episodeThumbnail,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get quality => $composableBuilder(
+    column: $table.quality,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localDir => $composableBuilder(
+    column: $table.localDir,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localVideoPath => $composableBuilder(
+    column: $table.localVideoPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get subtitlesJson => $composableBuilder(
+    column: $table.subtitlesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get introStart => $composableBuilder(
+    column: $table.introStart,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get introEnd => $composableBuilder(
+    column: $table.introEnd,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get outroStart => $composableBuilder(
+    column: $table.outroStart,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get outroEnd => $composableBuilder(
+    column: $table.outroEnd,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get downloadedBytes => $composableBuilder(
+    column: $table.downloadedBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$AnimeRecordsTableFilterComposer get animeId {
+    final $$AnimeRecordsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeRecordsTableFilterComposer(
+            $db: $db,
+            $table: $db.animeRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DownloadedEpisodesTableOrderingComposer
+    extends Composer<_$AppDatabase, $DownloadedEpisodesTable> {
+  $$DownloadedEpisodesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get episodeNumber => $composableBuilder(
+    column: $table.episodeNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get audio => $composableBuilder(
+    column: $table.audio,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get episodeTitle => $composableBuilder(
+    column: $table.episodeTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get episodeThumbnail => $composableBuilder(
+    column: $table.episodeThumbnail,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get quality => $composableBuilder(
+    column: $table.quality,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localDir => $composableBuilder(
+    column: $table.localDir,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localVideoPath => $composableBuilder(
+    column: $table.localVideoPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get subtitlesJson => $composableBuilder(
+    column: $table.subtitlesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get introStart => $composableBuilder(
+    column: $table.introStart,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get introEnd => $composableBuilder(
+    column: $table.introEnd,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get outroStart => $composableBuilder(
+    column: $table.outroStart,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get outroEnd => $composableBuilder(
+    column: $table.outroEnd,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get downloadedBytes => $composableBuilder(
+    column: $table.downloadedBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$AnimeRecordsTableOrderingComposer get animeId {
+    final $$AnimeRecordsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeRecordsTableOrderingComposer(
+            $db: $db,
+            $table: $db.animeRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DownloadedEpisodesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DownloadedEpisodesTable> {
+  $$DownloadedEpisodesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get episodeNumber => $composableBuilder(
+    column: $table.episodeNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get audio =>
+      $composableBuilder(column: $table.audio, builder: (column) => column);
+
+  GeneratedColumn<String> get episodeTitle => $composableBuilder(
+    column: $table.episodeTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get episodeThumbnail => $composableBuilder(
+    column: $table.episodeThumbnail,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get quality =>
+      $composableBuilder(column: $table.quality, builder: (column) => column);
+
+  GeneratedColumn<String> get localDir =>
+      $composableBuilder(column: $table.localDir, builder: (column) => column);
+
+  GeneratedColumn<String> get localVideoPath => $composableBuilder(
+    column: $table.localVideoPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get subtitlesJson => $composableBuilder(
+    column: $table.subtitlesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get introStart => $composableBuilder(
+    column: $table.introStart,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get introEnd =>
+      $composableBuilder(column: $table.introEnd, builder: (column) => column);
+
+  GeneratedColumn<int> get outroStart => $composableBuilder(
+    column: $table.outroStart,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get outroEnd =>
+      $composableBuilder(column: $table.outroEnd, builder: (column) => column);
+
+  GeneratedColumn<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get downloadedBytes => $composableBuilder(
+    column: $table.downloadedBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get errorMessage => $composableBuilder(
+    column: $table.errorMessage,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  $$AnimeRecordsTableAnnotationComposer get animeId {
+    final $$AnimeRecordsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.animeId,
+      referencedTable: $db.animeRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AnimeRecordsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.animeRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DownloadedEpisodesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DownloadedEpisodesTable,
+          DownloadedEpisode,
+          $$DownloadedEpisodesTableFilterComposer,
+          $$DownloadedEpisodesTableOrderingComposer,
+          $$DownloadedEpisodesTableAnnotationComposer,
+          $$DownloadedEpisodesTableCreateCompanionBuilder,
+          $$DownloadedEpisodesTableUpdateCompanionBuilder,
+          (DownloadedEpisode, $$DownloadedEpisodesTableReferences),
+          DownloadedEpisode,
+          PrefetchHooks Function({bool animeId})
+        > {
+  $$DownloadedEpisodesTableTableManager(
+    _$AppDatabase db,
+    $DownloadedEpisodesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DownloadedEpisodesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DownloadedEpisodesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DownloadedEpisodesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> animeId = const Value.absent(),
+                Value<int> episodeNumber = const Value.absent(),
+                Value<String> audio = const Value.absent(),
+                Value<String?> episodeTitle = const Value.absent(),
+                Value<String?> episodeThumbnail = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<String?> quality = const Value.absent(),
+                Value<String> localDir = const Value.absent(),
+                Value<String> localVideoPath = const Value.absent(),
+                Value<String> subtitlesJson = const Value.absent(),
+                Value<int?> introStart = const Value.absent(),
+                Value<int?> introEnd = const Value.absent(),
+                Value<int?> outroStart = const Value.absent(),
+                Value<int?> outroEnd = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<int> downloadedBytes = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> errorMessage = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DownloadedEpisodesCompanion(
+                animeId: animeId,
+                episodeNumber: episodeNumber,
+                audio: audio,
+                episodeTitle: episodeTitle,
+                episodeThumbnail: episodeThumbnail,
+                providerId: providerId,
+                quality: quality,
+                localDir: localDir,
+                localVideoPath: localVideoPath,
+                subtitlesJson: subtitlesJson,
+                introStart: introStart,
+                introEnd: introEnd,
+                outroStart: outroStart,
+                outroEnd: outroEnd,
+                totalBytes: totalBytes,
+                downloadedBytes: downloadedBytes,
+                status: status,
+                errorMessage: errorMessage,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required int animeId,
+                required int episodeNumber,
+                Value<String> audio = const Value.absent(),
+                Value<String?> episodeTitle = const Value.absent(),
+                Value<String?> episodeThumbnail = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<String?> quality = const Value.absent(),
+                required String localDir,
+                required String localVideoPath,
+                Value<String> subtitlesJson = const Value.absent(),
+                Value<int?> introStart = const Value.absent(),
+                Value<int?> introEnd = const Value.absent(),
+                Value<int?> outroStart = const Value.absent(),
+                Value<int?> outroEnd = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<int> downloadedBytes = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> errorMessage = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DownloadedEpisodesCompanion.insert(
+                animeId: animeId,
+                episodeNumber: episodeNumber,
+                audio: audio,
+                episodeTitle: episodeTitle,
+                episodeThumbnail: episodeThumbnail,
+                providerId: providerId,
+                quality: quality,
+                localDir: localDir,
+                localVideoPath: localVideoPath,
+                subtitlesJson: subtitlesJson,
+                introStart: introStart,
+                introEnd: introEnd,
+                outroStart: outroStart,
+                outroEnd: outroEnd,
+                totalBytes: totalBytes,
+                downloadedBytes: downloadedBytes,
+                status: status,
+                errorMessage: errorMessage,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DownloadedEpisodesTable, DownloadedEpisode>(
+                    table,
+                  ),
+                  $$DownloadedEpisodesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({animeId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (animeId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.animeId,
+                        referencedTable: $$DownloadedEpisodesTableReferences
+                            ._animeIdTable(db),
+                        referencedColumn: $$DownloadedEpisodesTableReferences
+                            ._animeIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$DownloadedEpisodesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DownloadedEpisodesTable,
+      DownloadedEpisode,
+      $$DownloadedEpisodesTableFilterComposer,
+      $$DownloadedEpisodesTableOrderingComposer,
+      $$DownloadedEpisodesTableAnnotationComposer,
+      $$DownloadedEpisodesTableCreateCompanionBuilder,
+      $$DownloadedEpisodesTableUpdateCompanionBuilder,
+      (DownloadedEpisode, $$DownloadedEpisodesTableReferences),
+      DownloadedEpisode,
+      PrefetchHooks Function({bool animeId})
+    >;
+typedef $$CachedAnimeDetailsTableCreateCompanionBuilder =
+    CachedAnimeDetailsCompanion Function({
+      Value<int> animeId,
+      required String detailsJson,
+      Value<DateTime> updatedAt,
+    });
+typedef $$CachedAnimeDetailsTableUpdateCompanionBuilder =
+    CachedAnimeDetailsCompanion Function({
+      Value<int> animeId,
+      Value<String> detailsJson,
+      Value<DateTime> updatedAt,
+    });
+
+class $$CachedAnimeDetailsTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedAnimeDetailsTable> {
+  $$CachedAnimeDetailsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get animeId => $composableBuilder(
+    column: $table.animeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get detailsJson => $composableBuilder(
+    column: $table.detailsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedAnimeDetailsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedAnimeDetailsTable> {
+  $$CachedAnimeDetailsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get animeId => $composableBuilder(
+    column: $table.animeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get detailsJson => $composableBuilder(
+    column: $table.detailsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedAnimeDetailsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedAnimeDetailsTable> {
+  $$CachedAnimeDetailsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get animeId =>
+      $composableBuilder(column: $table.animeId, builder: (column) => column);
+
+  GeneratedColumn<String> get detailsJson => $composableBuilder(
+    column: $table.detailsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$CachedAnimeDetailsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedAnimeDetailsTable,
+          CachedAnimeDetail,
+          $$CachedAnimeDetailsTableFilterComposer,
+          $$CachedAnimeDetailsTableOrderingComposer,
+          $$CachedAnimeDetailsTableAnnotationComposer,
+          $$CachedAnimeDetailsTableCreateCompanionBuilder,
+          $$CachedAnimeDetailsTableUpdateCompanionBuilder,
+          (
+            CachedAnimeDetail,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedAnimeDetailsTable,
+              CachedAnimeDetail
+            >,
+          ),
+          CachedAnimeDetail,
+          PrefetchHooks Function()
+        > {
+  $$CachedAnimeDetailsTableTableManager(
+    _$AppDatabase db,
+    $CachedAnimeDetailsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedAnimeDetailsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CachedAnimeDetailsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CachedAnimeDetailsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> animeId = const Value.absent(),
+                Value<String> detailsJson = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => CachedAnimeDetailsCompanion(
+                animeId: animeId,
+                detailsJson: detailsJson,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> animeId = const Value.absent(),
+                required String detailsJson,
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => CachedAnimeDetailsCompanion.insert(
+                animeId: animeId,
+                detailsJson: detailsJson,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CachedAnimeDetailsTable, CachedAnimeDetail>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedAnimeDetailsTable,
+                    CachedAnimeDetail
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedAnimeDetailsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedAnimeDetailsTable,
+      CachedAnimeDetail,
+      $$CachedAnimeDetailsTableFilterComposer,
+      $$CachedAnimeDetailsTableOrderingComposer,
+      $$CachedAnimeDetailsTableAnnotationComposer,
+      $$CachedAnimeDetailsTableCreateCompanionBuilder,
+      $$CachedAnimeDetailsTableUpdateCompanionBuilder,
+      (
+        CachedAnimeDetail,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedAnimeDetailsTable,
+          CachedAnimeDetail
+        >,
+      ),
+      CachedAnimeDetail,
+      PrefetchHooks Function()
+    >;
+typedef $$CachedProviderEpisodesTableCreateCompanionBuilder =
+    CachedProviderEpisodesCompanion Function({
+      required int animeId,
+      required String providerId,
+      Value<String> providerTitle,
+      Value<double> matchScore,
+      required String episodesJson,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$CachedProviderEpisodesTableUpdateCompanionBuilder =
+    CachedProviderEpisodesCompanion Function({
+      Value<int> animeId,
+      Value<String> providerId,
+      Value<String> providerTitle,
+      Value<double> matchScore,
+      Value<String> episodesJson,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$CachedProviderEpisodesTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedProviderEpisodesTable> {
+  $$CachedProviderEpisodesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get animeId => $composableBuilder(
+    column: $table.animeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerTitle => $composableBuilder(
+    column: $table.providerTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get matchScore => $composableBuilder(
+    column: $table.matchScore,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get episodesJson => $composableBuilder(
+    column: $table.episodesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedProviderEpisodesTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedProviderEpisodesTable> {
+  $$CachedProviderEpisodesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get animeId => $composableBuilder(
+    column: $table.animeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerTitle => $composableBuilder(
+    column: $table.providerTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get matchScore => $composableBuilder(
+    column: $table.matchScore,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get episodesJson => $composableBuilder(
+    column: $table.episodesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedProviderEpisodesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedProviderEpisodesTable> {
+  $$CachedProviderEpisodesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get animeId =>
+      $composableBuilder(column: $table.animeId, builder: (column) => column);
+
+  GeneratedColumn<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get providerTitle => $composableBuilder(
+    column: $table.providerTitle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get matchScore => $composableBuilder(
+    column: $table.matchScore,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get episodesJson => $composableBuilder(
+    column: $table.episodesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$CachedProviderEpisodesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedProviderEpisodesTable,
+          CachedProviderEpisode,
+          $$CachedProviderEpisodesTableFilterComposer,
+          $$CachedProviderEpisodesTableOrderingComposer,
+          $$CachedProviderEpisodesTableAnnotationComposer,
+          $$CachedProviderEpisodesTableCreateCompanionBuilder,
+          $$CachedProviderEpisodesTableUpdateCompanionBuilder,
+          (
+            CachedProviderEpisode,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedProviderEpisodesTable,
+              CachedProviderEpisode
+            >,
+          ),
+          CachedProviderEpisode,
+          PrefetchHooks Function()
+        > {
+  $$CachedProviderEpisodesTableTableManager(
+    _$AppDatabase db,
+    $CachedProviderEpisodesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedProviderEpisodesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$CachedProviderEpisodesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$CachedProviderEpisodesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> animeId = const Value.absent(),
+                Value<String> providerId = const Value.absent(),
+                Value<String> providerTitle = const Value.absent(),
+                Value<double> matchScore = const Value.absent(),
+                Value<String> episodesJson = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedProviderEpisodesCompanion(
+                animeId: animeId,
+                providerId: providerId,
+                providerTitle: providerTitle,
+                matchScore: matchScore,
+                episodesJson: episodesJson,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required int animeId,
+                required String providerId,
+                Value<String> providerTitle = const Value.absent(),
+                Value<double> matchScore = const Value.absent(),
+                required String episodesJson,
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedProviderEpisodesCompanion.insert(
+                animeId: animeId,
+                providerId: providerId,
+                providerTitle: providerTitle,
+                matchScore: matchScore,
+                episodesJson: episodesJson,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $CachedProviderEpisodesTable,
+                    CachedProviderEpisode
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CachedProviderEpisodesTable,
+                    CachedProviderEpisode
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedProviderEpisodesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedProviderEpisodesTable,
+      CachedProviderEpisode,
+      $$CachedProviderEpisodesTableFilterComposer,
+      $$CachedProviderEpisodesTableOrderingComposer,
+      $$CachedProviderEpisodesTableAnnotationComposer,
+      $$CachedProviderEpisodesTableCreateCompanionBuilder,
+      $$CachedProviderEpisodesTableUpdateCompanionBuilder,
+      (
+        CachedProviderEpisode,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedProviderEpisodesTable,
+          CachedProviderEpisode
+        >,
+      ),
+      CachedProviderEpisode,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -9158,4 +13052,15 @@ class $AppDatabaseManager {
       $$InstalledExtensionsTableTableManager(_db, _db.installedExtensions);
   $$ExtensionRepositoriesTableTableManager get extensionRepositories =>
       $$ExtensionRepositoriesTableTableManager(_db, _db.extensionRepositories);
+  $$DailyWatchStatsTableTableManager get dailyWatchStats =>
+      $$DailyWatchStatsTableTableManager(_db, _db.dailyWatchStats);
+  $$DownloadedEpisodesTableTableManager get downloadedEpisodes =>
+      $$DownloadedEpisodesTableTableManager(_db, _db.downloadedEpisodes);
+  $$CachedAnimeDetailsTableTableManager get cachedAnimeDetails =>
+      $$CachedAnimeDetailsTableTableManager(_db, _db.cachedAnimeDetails);
+  $$CachedProviderEpisodesTableTableManager get cachedProviderEpisodes =>
+      $$CachedProviderEpisodesTableTableManager(
+        _db,
+        _db.cachedProviderEpisodes,
+      );
 }

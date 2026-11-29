@@ -10,7 +10,6 @@ import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/theme/category_colors.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/aniways_snackbar.dart';
-import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 import 'package:aniways/core/widgets/one_ui_scroll_view.dart';
 import 'package:aniways/screens/settings/settings_components.dart';
 
@@ -90,16 +89,26 @@ class _NotificationPreferencesScreenState
         return;
       }
       await _prefs.setNotificationEnabled(true);
-      await BackgroundNotificationWorker.registerPeriodicTask();
-      await BackgroundNotificationWorker.rescheduleAllSubscriptions();
+      if (mounted) setState(() {});
+      unawaited(
+        Future.wait([
+          BackgroundNotificationWorker.registerPeriodicTask(),
+          BackgroundNotificationWorker.rescheduleAllSubscriptions(),
+        ]),
+      );
     } else {
       await _prefs.setNotificationEnabled(false);
-      await BackgroundNotificationWorker.cancelPeriodicTask();
-      await NotificationService.instance.cancelAll();
+      if (mounted) setState(() {});
+      unawaited(
+        Future.wait([
+          BackgroundNotificationWorker.cancelPeriodicTask(),
+          NotificationService.instance.cancelAll(),
+        ]),
+      );
     }
-    setState(() {});
   }
 
+  // ignore: unused_element
   Future<void> _sendTestNotification() async {
     HapticFeedback.lightImpact();
 
@@ -297,7 +306,7 @@ class _NotificationPreferencesScreenState
                     title: 'Background Activity',
                     subtitle: _isBatteryUnrestricted
                         ? 'Unrestricted · Ready to deliver alerts in background'
-                        : 'Optimized · Some devices may need this set to Unrestricted to deliver alerts on time',
+                        : 'Optimized · Devices with battery saver ON may need this set to Unrestricted to deliver alerts on time',
                     isFirst: false,
                     isLast: true,
                     onTap: () async {
