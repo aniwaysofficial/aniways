@@ -9,6 +9,7 @@ import 'package:aniways/core/services/app_info_service.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/theme/category_colors.dart';
 import 'package:aniways/core/theme/theme_presets.dart';
+import 'package:aniways/core/update/update_models.dart';
 import 'package:aniways/core/update/update_service.dart';
 import 'package:aniways/core/widgets/aniways_snackbar.dart';
 import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
@@ -23,8 +24,11 @@ import 'package:aniways/screens/settings/content_preferences_screen.dart';
 import 'package:aniways/screens/settings/extensions/extensions_screen.dart';
 import 'package:aniways/screens/settings/favorite_anime_picks_screen.dart';
 import 'package:aniways/screens/settings/notification_preferences_screen.dart';
+import 'package:aniways/screens/downloads/downloads_screen.dart';
 import 'package:aniways/screens/settings/playback_preferences_screen.dart';
 import 'package:aniways/screens/settings/settings_components.dart';
+import 'package:aniways/screens/settings/storage_data_screen.dart';
+import 'package:aniways/screens/stats/watch_stats_screen.dart';
 
 /// Width of the settings list when the screen is split in two.
 const double _listPaneWidth = 400;
@@ -36,7 +40,10 @@ enum _Detail {
   playback,
   notifications,
   content,
+  watchStats,
+  downloads,
   backup,
+  storageData,
   extensions,
   animePicks,
 }
@@ -48,12 +55,46 @@ enum _Detail {
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
+  static final ValueNotifier<int> openDownloadsTrigger = ValueNotifier<int>(0);
+  static bool _pendingOpenDownloads = false;
+
+  /// Requests the wide-layout [SettingsScreen] to select the Downloads pane.
+  static void requestOpenDownloads() {
+    _pendingOpenDownloads = true;
+    openDownloadsTrigger.value++;
+  }
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
   _Detail _detail = _Detail.appearance;
+
+  @override
+  void initState() {
+    super.initState();
+    if (SettingsScreen._pendingOpenDownloads) {
+      _detail = _Detail.downloads;
+      SettingsScreen._pendingOpenDownloads = false;
+    }
+    SettingsScreen.openDownloadsTrigger.addListener(_onOpenDownloadsRequested);
+  }
+
+  @override
+  void dispose() {
+    SettingsScreen.openDownloadsTrigger.removeListener(
+      _onOpenDownloadsRequested,
+    );
+    super.dispose();
+  }
+
+  void _onOpenDownloadsRequested() {
+    SettingsScreen._pendingOpenDownloads = false;
+    if (mounted) {
+      setState(() => _detail = _Detail.downloads);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -91,11 +132,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
           pushFullScreen(context, const ContentPreferencesScreen());
         }
       },
+      onOpenWatchStats: () {
+        if (wide) {
+          setState(() => _detail = _Detail.watchStats);
+        } else {
+          pushFullScreen(context, const WatchStatsScreen());
+        }
+      },
+      onOpenDownloads: () {
+        if (wide) {
+          setState(() => _detail = _Detail.downloads);
+        } else {
+          pushFullScreen(context, const DownloadsScreen());
+        }
+      },
       onOpenBackup: () {
         if (wide) {
           setState(() => _detail = _Detail.backup);
         } else {
           pushFullScreen(context, const BackupRestoreScreen());
+        }
+      },
+      onOpenStorageData: () {
+        if (wide) {
+          setState(() => _detail = _Detail.storageData);
+        } else {
+          pushFullScreen(context, const StorageDataScreen());
         }
       },
       onOpenExtensions: () {
@@ -137,7 +199,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 embedded: true,
               ),
               _Detail.content => const ContentPreferencesScreen(embedded: true),
+              _Detail.watchStats => const WatchStatsScreen(embedded: true),
+              _Detail.downloads => const DownloadsScreen(embedded: true),
               _Detail.backup => const BackupRestoreScreen(embedded: true),
+              _Detail.storageData => const StorageDataScreen(embedded: true),
               _Detail.extensions => const ExtensionsScreen(embedded: true),
               _Detail.animePicks => const FavoriteAnimePicksScreen(
                 embedded: true,
@@ -158,7 +223,10 @@ class _SettingsList extends StatelessWidget {
     required this.onOpenPlayback,
     required this.onOpenNotifications,
     required this.onOpenContent,
+    required this.onOpenWatchStats,
+    required this.onOpenDownloads,
     required this.onOpenBackup,
+    required this.onOpenStorageData,
     required this.onOpenExtensions,
     required this.onOpenAnimePicks,
   });
@@ -169,7 +237,10 @@ class _SettingsList extends StatelessWidget {
   final VoidCallback onOpenPlayback;
   final VoidCallback onOpenNotifications;
   final VoidCallback onOpenContent;
+  final VoidCallback onOpenWatchStats;
+  final VoidCallback onOpenDownloads;
   final VoidCallback onOpenBackup;
+  final VoidCallback onOpenStorageData;
   final VoidCallback onOpenExtensions;
   final VoidCallback onOpenAnimePicks;
 
@@ -249,6 +320,73 @@ class _SettingsList extends StatelessWidget {
         const SizedBox(height: 20),
 
         _SettingsGroup(
+          title: 'Sources & Extensions',
+          items: [
+            _Item(
+              icon: Icons.extension_rounded,
+              color: cat.accounts,
+              title: 'Extensions',
+              subtitle: 'Manage streaming providers, repositories & updates',
+              selected: selected == _Detail.extensions,
+              onTap: onOpenExtensions,
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+
+        // _SettingsGroup(
+        //   title: 'Accounts',
+        //   items: [
+        //     _Item(
+        //       icon: Icons.sync_rounded,
+        //       color: cat.accounts,
+        //       title: 'Accounts & Tracking',
+        //       subtitle: 'AniList, MyAnimeList, Simkl',
+        //       onTap: () => _showAccountsTrackingSheet(context),
+        //     ),
+        //   ],
+        // ),
+        // const SizedBox(height: 20),
+        _SettingsGroup(
+          title: 'Data',
+          items: [
+            _Item(
+              icon: Icons.bar_chart_rounded,
+              color: cat.playback,
+              title: 'Watch Stats',
+              subtitle: 'Watch time, streaks, genres & library breakdown',
+              selected: selected == _Detail.watchStats,
+              onTap: onOpenWatchStats,
+            ),
+            _Item(
+              icon: Icons.download_rounded,
+              color: cat.downloads,
+              title: 'Downloads',
+              subtitle: 'Offline episodes, queue & quality settings',
+              selected: selected == _Detail.downloads,
+              onTap: onOpenDownloads,
+            ),
+            _Item(
+              icon: Icons.settings_backup_restore_rounded,
+              color: cat.backup,
+              title: 'Backup & Restore',
+              subtitle: 'Export or restore library and settings',
+              selected: selected == _Detail.backup,
+              onTap: onOpenBackup,
+            ),
+            _Item(
+              icon: Icons.storage_rounded,
+              color: cat.appearance,
+              title: 'Storage & Data',
+              subtitle: 'Image cache, watch history & reset settings',
+              selected: selected == _Detail.storageData,
+              onTap: onOpenStorageData,
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+
+        _SettingsGroup(
           title: 'Content & Privacy',
           items: [
             _Item(
@@ -293,77 +431,41 @@ class _SettingsList extends StatelessWidget {
         ),
         const SizedBox(height: 20),
 
-        _SettingsGroup(
-          title: 'Sources & Extensions',
-          items: [
-            _Item(
-              icon: Icons.extension_rounded,
-              color: cat.accounts,
-              title: 'Extensions',
-              subtitle: 'Manage streaming providers, repositories & updates',
-              selected: selected == _Detail.extensions,
-              onTap: onOpenExtensions,
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-
-        // _SettingsGroup(
-        //   title: 'Accounts',
-        //   items: [
-        //     _Item(
-        //       icon: Icons.sync_rounded,
-        //       color: cat.accounts,
-        //       title: 'Accounts & Tracking',
-        //       subtitle: 'AniList, MyAnimeList, Simkl',
-        //       onTap: () => _showAccountsTrackingSheet(context),
-        //     ),
-        //   ],
-        // ),
-        // const SizedBox(height: 20),
-        _SettingsGroup(
-          title: 'Data',
-          items: [
-            // _Item(
-            //   icon: Icons.download_rounded,
-            //   color: cat.downloads,
-            //   title: 'Downloads',
-            //   subtitle: 'Location, quality & Wi-Fi only',
-            //   onTap: () => AniwaysSnackBar.info(
-            //     context,
-            //     message: "Download is coming soon!",
-            //   ),
-            // ),
-            _Item(
-              icon: Icons.settings_backup_restore_rounded,
-              color: cat.backup,
-              title: 'Backup & Restore',
-              subtitle: 'Export or restore library and settings',
-              selected: selected == _Detail.backup,
-              onTap: onOpenBackup,
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-
-        _SettingsGroup(
-          title: 'About',
-          items: [
-            _Item(
-              icon: Icons.system_update_rounded,
-              color: cs.primary,
-              title: 'Check for updates',
-              subtitle: 'v${AppInfoService.instance.version} · Tap to check',
-              onTap: () => _checkForUpdates(context),
-            ),
-            _Item(
-              icon: Icons.info_outline_rounded,
-              color: cs.onSurfaceVariant,
+        ValueListenableBuilder<AppRelease?>(
+          valueListenable: UpdateService.instance.availableUpdateNotifier,
+          builder: (context, availableUpdate, _) {
+            return _SettingsGroup(
               title: 'About',
-              subtitle: '${AppConstants.appName} v${AppInfoService.instance.version}',
-              onTap: () => _showAboutSheet(context),
-            ),
-          ],
+              items: [
+                _Item(
+                  icon: Icons.system_update_rounded,
+                  color: cs.primary,
+                  title: availableUpdate != null
+                      ? 'Update available'
+                      : 'Check for updates',
+                  subtitle: availableUpdate != null
+                      ? 'v${availableUpdate.version} available · Tap to update'
+                      : 'v${AppInfoService.instance.version} · Tap to check',
+                  onTap: () {
+                    if (availableUpdate != null) {
+                      HapticFeedback.lightImpact();
+                      UpdateBottomSheet.show(context, availableUpdate);
+                    } else {
+                      _checkForUpdates(context);
+                    }
+                  },
+                ),
+                _Item(
+                  icon: Icons.info_outline_rounded,
+                  color: cs.onSurfaceVariant,
+                  title: 'About',
+                  subtitle:
+                      '${AppConstants.appName} v${AppInfoService.instance.version}',
+                  onTap: () => _showAboutSheet(context),
+                ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -1038,7 +1140,9 @@ class _VersionTileState extends State<_VersionTile> {
 
   Future<void> _copy() async {
     await Clipboard.setData(
-      ClipboardData(text: '${AppConstants.appName} v${AppInfoService.instance.version}'),
+      ClipboardData(
+        text: '${AppConstants.appName} v${AppInfoService.instance.version}',
+      ),
     );
     HapticFeedback.selectionClick();
     if (!mounted) return;

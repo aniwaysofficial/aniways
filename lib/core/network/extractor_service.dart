@@ -110,6 +110,18 @@ class EpisodeItem {
       description: json['description'] as String?,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'number': number,
+        'title': title,
+        'filler': filler,
+        'recap': recap,
+        if (duration != null) 'duration': duration,
+        if (airDate != null) 'airDate': airDate,
+        if (image != null) 'image': image,
+        if (description != null) 'description': description,
+      };
 }
 
 class ProviderEpisodes {

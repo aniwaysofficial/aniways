@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 
 import 'package:aniways/core/services/app_info_service.dart';
 import 'package:aniways/core/update/update_installer.dart';
@@ -14,10 +15,7 @@ import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 /// One UI styled bottom sheet that presents app update details,
 /// formats GitHub markdown changelogs, and handles in-app download & installation.
 class UpdateBottomSheet extends StatefulWidget {
-  const UpdateBottomSheet({
-    super.key,
-    required this.release,
-  });
+  const UpdateBottomSheet({super.key, required this.release});
 
   final AppRelease release;
 
@@ -102,24 +100,12 @@ class _UpdateBottomSheetState extends State<UpdateBottomSheet> {
   Future<void> _triggerInstall(String filePath) async {
     final canInstall = await UpdateInstaller.canRequestPackageInstalls();
     if (!canInstall && mounted) {
-      final shouldOpenSettings = await showDialog<bool>(
+      final shouldOpenSettings = await showOneUiConfirmSheet(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Permission Required'),
-          content: const Text(
+        title: 'Permission Required',
+        message:
             'To install updates directly, allow Aniways to install unknown apps in system settings.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Open Settings'),
-            ),
-          ],
-        ),
+        confirmLabel: 'Open Settings',
       );
 
       if (shouldOpenSettings == true) {
@@ -131,6 +117,23 @@ class _UpdateBottomSheetState extends State<UpdateBottomSheet> {
     await UpdateInstaller.installApk(filePath);
   }
 
+  String _formattedChangelog() {
+    final trimmed = widget.release.changelog.trim();
+    if (trimmed.isEmpty) {
+      return '• General stability and performance improvements.';
+    }
+    final lines = trimmed.split(RegExp(r'\r?\n'));
+    if (lines.isNotEmpty &&
+        RegExp(
+          r"^[#*\s]*what'?s\s+new\b",
+          caseSensitive: false,
+        ).hasMatch(lines.first)) {
+      final rest = lines.skip(1).join('\n').trim();
+      if (rest.isNotEmpty) return rest;
+    }
+    return trimmed;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -138,6 +141,8 @@ class _UpdateBottomSheetState extends State<UpdateBottomSheet> {
     final currentVersion = AppInfoService.instance.version;
     final asset = widget.release.matchingAsset;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final maxChangelogHeight =
+        (MediaQuery.sizeOf(context).height * 0.42).clamp(240.0, 460.0);
 
     return PopScope(
       canPop: !_isDownloading,
@@ -240,7 +245,7 @@ class _UpdateBottomSheetState extends State<UpdateBottomSheet> {
             // ── Markdown Release Notes Box ──
             Flexible(
               child: Container(
-                constraints: const BoxConstraints(maxHeight: 220),
+                constraints: BoxConstraints(maxHeight: maxChangelogHeight),
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerHigh,
                   borderRadius: BorderRadius.circular(16),
@@ -251,87 +256,98 @@ class _UpdateBottomSheetState extends State<UpdateBottomSheet> {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                        child: Row(
                           children: [
                             Icon(
                               Icons.auto_awesome_rounded,
-                              size: 16,
+                              size: 20,
                               color: cs.primary,
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              "What's New",
+                              "What's New in v${widget.release.version}",
                               style: TextStyle(
-                                fontSize: 13,
+                                fontSize: 18,
                                 fontWeight: FontWeight.w700,
                                 color: cs.primary,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
-                        MarkdownBody(
-                          data: widget.release.changelog.trim().isNotEmpty
-                              ? widget.release.changelog
-                              : '• General stability and performance improvements.',
+                      ),
+                      Divider(
+                        height: 1,
+                        color: cs.outlineVariant.withValues(alpha: 0.2),
+                      ),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                          child: MarkdownBody(
+                          data: _formattedChangelog(),
                           selectable: false,
-                          styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-                            p: theme.textTheme.bodyMedium?.copyWith(
-                              color: cs.onSurface,
-                              height: 1.45,
-                              fontSize: 13,
-                            ),
-                            h1: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: cs.primary,
-                            ),
-                            h2: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: cs.primary,
-                            ),
-                            h3: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: cs.onSurface,
-                            ),
-                            listBullet: TextStyle(
-                              color: cs.primary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            code: TextStyle(
-                              backgroundColor: cs.surfaceContainerHighest,
-                              color: cs.onSurface,
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                            ),
-                            codeblockDecoration: BoxDecoration(
-                              color: cs.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
+                          styleSheet: MarkdownStyleSheet.fromTheme(theme)
+                              .copyWith(
+                                p: theme.textTheme.bodyMedium?.copyWith(
+                                  color: cs.onSurface,
+                                  height: 1.45,
+                                  fontSize: 13,
+                                ),
+                                h1: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: cs.primary,
+                                ),
+                                h2: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: cs.primary,
+                                ),
+                                h3: theme.textTheme.bodyLarge?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: cs.onSurface,
+                                ),
+                                listBullet: TextStyle(
+                                  color: cs.primary,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                code: TextStyle(
+                                  backgroundColor: cs.surfaceContainerHighest,
+                                  color: cs.onSurface,
+                                  fontFamily: 'monospace',
+                                  fontSize: 12,
+                                ),
+                                codeblockDecoration: BoxDecoration(
+                                  color: cs.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
                           onTapLink: (text, href, title) {
                             if (href != null) {
                               UpdateInstaller.openReleaseUrl(href);
                             }
                           },
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
+          ),
 
             if (_errorMessage != null) ...[
               const SizedBox(height: 12),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: cs.errorContainer,
                   borderRadius: BorderRadius.circular(12),
@@ -371,10 +387,7 @@ class _UpdateBottomSheetState extends State<UpdateBottomSheet> {
               },
               child: Text(
                 'View on GitHub',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: cs.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
               ),
             ),
           ],
@@ -428,23 +441,20 @@ class _UpdateBottomSheetState extends State<UpdateBottomSheet> {
               ],
             ),
             const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: progressVal,
-                minHeight: 6,
-                backgroundColor: cs.outlineVariant.withValues(alpha: 0.25),
-              ),
+            M3EProgressIndicator.linearWavy(
+              value: progressVal,
+              linearSize: M3EProgressIndicatorSize.s,
+              strokeWidth: 4,
+              trackStrokeWidth: 4,
+              color: cs.primary,
+              trackColor: cs.outlineVariant.withValues(alpha: 0.25),
             ),
             const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerRight,
               child: Text(
                 '$receivedMb MB / $totalMb MB',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: cs.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
               ),
             ),
           ],
@@ -541,4 +551,3 @@ class _UpdateBottomSheetState extends State<UpdateBottomSheet> {
     );
   }
 }
-

@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, SystemChannels;
+import 'package:aniways/core/network/network_utils.dart';
 import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/update/update_service.dart';
 import 'package:aniways/core/widgets/update_bottom_sheet.dart';
@@ -83,6 +84,7 @@ class _TabNavObserver extends NavigatorObserver {
   @override
   void didPush(Route route, Route? previousRoute) {
     super.didPush(route, previousRoute);
+    MainNavigation.trackPopupPush(route);
     if (route is PageRoute) {
       _pageStack.add(route);
       if (previousRoute != null) {
@@ -94,6 +96,7 @@ class _TabNavObserver extends NavigatorObserver {
   @override
   void didPop(Route route, Route? previousRoute) {
     super.didPop(route, previousRoute);
+    MainNavigation.trackPopupPop(route);
     if (route is PageRoute) {
       _pageStack.remove(route);
       MainNavigation.removeRouteRailTheme(route);
@@ -104,6 +107,7 @@ class _TabNavObserver extends NavigatorObserver {
   @override
   void didRemove(Route route, Route? previousRoute) {
     super.didRemove(route, previousRoute);
+    MainNavigation.trackPopupPop(route);
     if (route is PageRoute) {
       _pageStack.remove(route);
       MainNavigation.removeRouteRailTheme(route);
@@ -114,6 +118,8 @@ class _TabNavObserver extends NavigatorObserver {
   @override
   void didReplace({Route? newRoute, Route? oldRoute}) {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    if (oldRoute != null) MainNavigation.trackPopupPop(oldRoute);
+    if (newRoute != null) MainNavigation.trackPopupPush(newRoute);
     if (oldRoute is PageRoute) {
       final idx = _pageStack.indexOf(oldRoute);
       if (idx != -1) {
@@ -273,10 +279,13 @@ class MainNavigation extends StatefulWidget {
   }
 
   /// Switches to the tab at [tabIndex] (0: Home, 1: Search, 2: Library, 3: Settings).
-  static void switchToTab(int tabIndex) {
+  static void switchToTab(int tabIndex, {bool popToRoot = false}) {
     final state = _MainNavigationState._activeState;
     if (state != null && tabIndex >= 0 && tabIndex < _specs.length) {
       state._select(tabIndex);
+      if (popToRoot) {
+        state._navKeys[tabIndex].currentState?.popUntil((r) => r.isFirst);
+      }
     }
   }
 
@@ -323,6 +332,47 @@ class MainNavigation extends StatefulWidget {
 
   /// Whether the mobile bottom navigation pill is currently visible on screen.
   static final ValueNotifier<bool> navPillVisible = ValueNotifier<bool>(false);
+
+  /// Active count of detail screens showing a floating bottom `Details | Watch` pill.
+  static final ValueNotifier<int> detailsPillDepth = ValueNotifier<int>(0);
+
+  /// Anime ID currently open in `AnimeDetailsScreen` (null when not viewing details).
+  static final ValueNotifier<int?> activeAnimeDetailsId = ValueNotifier<int?>(null);
+
+  /// Dynamic theme of the currently visible `AnimeDetailsScreen` (null when outside details).
+  static final ValueNotifier<ThemeData?> activeDetailsTheme =
+      ValueNotifier<ThemeData?>(null);
+
+  /// Active count of full-screen `DownloadsScreen` instances on screen.
+  static final ValueNotifier<int> downloadsScreenDepth = ValueNotifier<int>(0);
+
+  /// Whether an embedded `DownloadsScreen` is mounted inside wide `SettingsScreen`.
+  static final ValueNotifier<bool> embeddedDownloadsOpen = ValueNotifier<bool>(
+    false,
+  );
+
+  /// Currently active bottom-nav / side-rail tab index.
+  static final ValueNotifier<int> activeTabNotifier = ValueNotifier<int>(0);
+
+  /// Active count of modal popups (bottom sheets, dialogs, menus) on screen.
+  static final ValueNotifier<int> activePopupDepth = ValueNotifier<int>(0);
+
+  static void trackPopupPush(Route<dynamic> route) {
+    if (route is PopupRoute) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        activePopupDepth.value++;
+      });
+    }
+  }
+
+  static void trackPopupPop(Route<dynamic> route) {
+    if (route is PopupRoute) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final next = activePopupDepth.value - 1;
+        activePopupDepth.value = next < 0 ? 0 : next;
+      });
+    }
+  }
 
   /// Index of the currently selected tab in wide layout.
   static int get activeTabIndex =>
@@ -390,6 +440,7 @@ class _MainNavigationState extends State<MainNavigation> {
   void initState() {
     super.initState();
     _activeState = this;
+    NetworkUtils().initialize(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _updateNavPill();
       _updateRailTheme();
@@ -419,6 +470,7 @@ class _MainNavigationState extends State<MainNavigation> {
 
   @override
   void dispose() {
+    NetworkUtils().dispose();
     for (final c in _heroControllers) {
       c.dispose();
     }
@@ -440,6 +492,7 @@ class _MainNavigationState extends State<MainNavigation> {
       _index = i;
       _visited.add(i);
     });
+    MainNavigation.activeTabNotifier.value = i;
     _updateNavPill();
     _updateRailTheme();
   }

@@ -73,13 +73,20 @@ class AnimeDetails {
       final name = _asMap(node['name']);
       final vas = (edge['voiceActors'] as List?) ?? const [];
       final va = vas.isEmpty ? null : _asMap(vas.first);
+      final vaName = _asMap(va?['name']);
       characters.add(
         AnimeCharacter(
           id: node['id'] as int? ?? 0,
           name: (name?['full'] as String?) ?? 'Unknown',
+          nativeName: name?['native'] as String?,
           imageUrl: _asMap(node['image'])?['large'] as String?,
+          description: node['description'] as String?,
           role: edge['role'] as String?,
-          voiceActor: _asMap(va?['name'])?['full'] as String?,
+          voiceActorId: va?['id'] as int?,
+          voiceActor: vaName?['full'] as String?,
+          voiceActorNativeName: vaName?['native'] as String?,
+          voiceActorImageUrl: _asMap(va?['image'])?['large'] as String?,
+          voiceActorLanguage: va?['languageV2'] as String?,
         ),
       );
     }
@@ -199,18 +206,30 @@ class AnimeCharacter {
   const AnimeCharacter({
     required this.id,
     required this.name,
+    this.nativeName,
     this.imageUrl,
+    this.description,
     this.role,
+    this.voiceActorId,
     this.voiceActor,
+    this.voiceActorNativeName,
+    this.voiceActorImageUrl,
+    this.voiceActorLanguage,
   });
 
   final int id;
   final String name;
+  final String? nativeName;
   final String? imageUrl;
+  final String? description;
 
   /// MAIN, SUPPORTING or BACKGROUND.
   final String? role;
+  final int? voiceActorId;
   final String? voiceActor;
+  final String? voiceActorNativeName;
+  final String? voiceActorImageUrl;
+  final String? voiceActorLanguage;
 
   bool get isMain => role == 'MAIN';
   String? get roleLabel => role == null ? null : _prettyEnum(role!);

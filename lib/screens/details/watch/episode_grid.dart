@@ -2,10 +2,13 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:aniways/core/database/app_database.dart';
+import 'package:aniways/core/database/repositories/download_repository.dart';
 import 'package:aniways/core/database/repositories/watch_repository.dart'
     show EpisodeProgressInfo;
 import 'package:aniways/core/helpers.dart';
 import 'package:aniways/core/network/extractor_service.dart';
+import 'package:aniways/core/services/download_manager.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
 import 'package:aniways/models/anime_media.dart';
@@ -69,6 +72,12 @@ class EpisodeViewSection extends StatelessWidget {
     final totalEpisodes = wp.allEpisodesForAudio;
 
     if (totalEpisodes.isEmpty) {
+      final isUpcoming = wp.state == WatchState.upcoming;
+      final emptyMsg = isUpcoming
+          ? 'This anime has not aired yet.\nEpisodes will appear once it starts airing.'
+          : (wp.selectedProviderId != null
+                ? 'No ${wp.selectedAudio.name.toUpperCase()} episodes available on ${wp.selectedProviderId}'
+                : 'No ${wp.selectedAudio.name.toUpperCase()} episodes available');
       return Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
@@ -76,14 +85,16 @@ class EpisodeViewSection extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.movie_filter_outlined,
+                isUpcoming
+                    ? Icons.schedule_rounded
+                    : Icons.movie_filter_outlined,
                 size: 48,
                 color: Theme.of(context).colorScheme.onSurfaceVariant
                     .withValues(alpha: 0.5),
               ),
               const SizedBox(height: 12),
               Text(
-                'No ${wp.selectedAudio.name.toUpperCase()} episodes available on ${wp.selectedProviderId}',
+                emptyMsg,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -95,35 +106,58 @@ class EpisodeViewSection extends StatelessWidget {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return CustomScrollView(
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            // ── Range chunking tabs (for shows with >25 episodes) ──
-            if (wp.totalChunks > 1)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: ChunkSelector(wp: wp, accent: accent),
-                ),
-              ),
+    return StreamBuilder<Map<int, Map<String, DownloadedEpisode>>>(
+      stream: DownloadRepository.instance.watchAnimeAllDownloads(anime.id),
+      builder: (context, dlSnap) {
+        final allDownloads =
+            dlSnap.data ?? const <int, Map<String, DownloadedEpisode>>{};
+        final activeAudio = wp.selectedAudio.name;
+        final otherAudio = activeAudio == 'sub' ? 'dub' : 'sub';
+        final downloads = <int, DownloadedEpisode>{};
+        for (final entry in allDownloads.entries) {
+          final current = entry.value[activeAudio];
+          if (current != null) {
+            downloads[entry.key] = current;
+          } else {
+            final other = entry.value[otherAudio];
+            if (other != null &&
+                (other.status == DownloadStatus.completed ||
+                    other.status == DownloadStatus.downloading ||
+                    other.status == DownloadStatus.queued)) {
+              downloads[entry.key] = other;
+            }
+          }
+        }
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            return CustomScrollView(
+              physics: const BouncingScrollPhysics(),
+              slivers: [
+                // ── Range chunking tabs (for shows with >25 episodes) ──
+                if (wp.totalChunks > 1)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: ChunkSelector(wp: wp, accent: accent),
+                    ),
+                  ),
 
-            switch (wp.viewMode) {
-              EpisodeViewMode.list => _buildSliverList(context, episodes, bottom),
-              EpisodeViewMode.cards => _buildSliverCards(
-                  context,
-                  episodes,
-                  constraints.maxWidth,
-                  bottom,
-                ),
-              EpisodeViewMode.compact => _buildSliverCompact(
-                  context,
-                  episodes,
-                  bottom,
-                ),
-            },
-          ],
+                switch (wp.viewMode) {
+                  EpisodeViewMode.list =>
+                    _buildSliverList(context, episodes, bottom, downloads),
+                  EpisodeViewMode.cards => _buildSliverCards(
+                    context,
+                    episodes,
+                    constraints.maxWidth,
+                    bottom,
+                    downloads,
+                  ),
+                  EpisodeViewMode.compact =>
+                    _buildSliverCompact(context, episodes, bottom, downloads),
+                },
+              ],
+            );
+          },
         );
       },
     );
@@ -134,6 +168,7 @@ class EpisodeViewSection extends StatelessWidget {
     List<EpisodeItem> episodes,
     double maxWidth,
     double bottom,
+    Map<int, DownloadedEpisode> downloads,
   ) {
     const double hPadding = 16.0;
     const double crossSpacing = 10.0;
@@ -163,6 +198,8 @@ class EpisodeViewSection extends StatelessWidget {
               isSelected: wp.currentEpisode?.number == ep.number,
               watchedPercent: wp.watchedPercentages[ep.number],
               progress: wp.episodeProgressMap[ep.number],
+              download: downloads[ep.number],
+              selectedProviderId: wp.selectedProviderId,
               accent: accent,
               onTap: () => _playEpisode(context, ep),
               onOptions: () => _showOptions(context, ep),
@@ -178,6 +215,7 @@ class EpisodeViewSection extends StatelessWidget {
     BuildContext context,
     List<EpisodeItem> episodes,
     double bottom,
+    Map<int, DownloadedEpisode> downloads,
   ) {
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(16, 4, 16, bottom + 24),
@@ -195,6 +233,8 @@ class EpisodeViewSection extends StatelessWidget {
             isSelected: isSelected,
             watchedPercent: percent,
             progress: wp.episodeProgressMap[ep.number],
+            download: downloads[ep.number],
+            selectedProviderId: wp.selectedProviderId,
             accent: accent,
             onTap: () => _playEpisode(context, ep),
             onOptions: () => _showOptions(context, ep),
@@ -208,6 +248,7 @@ class EpisodeViewSection extends StatelessWidget {
     BuildContext context,
     List<EpisodeItem> episodes,
     double bottom,
+    Map<int, DownloadedEpisode> downloads,
   ) {
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(16, 6, 16, bottom + 24),
@@ -225,6 +266,8 @@ class EpisodeViewSection extends StatelessWidget {
               ep: ep,
               isSelected: wp.currentEpisode?.number == ep.number,
               watchedPercent: wp.watchedPercentages[ep.number],
+              download: downloads[ep.number],
+              selectedProviderId: wp.selectedProviderId,
               accent: accent,
               onTap: () => _playEpisode(context, ep),
               onOptions: () => _showOptions(context, ep),
@@ -341,6 +384,8 @@ class _EpisodeTile extends StatelessWidget {
     required this.isSelected,
     required this.watchedPercent,
     this.progress,
+    this.download,
+    this.selectedProviderId,
     required this.accent,
     required this.onTap,
     this.onOptions,
@@ -351,6 +396,8 @@ class _EpisodeTile extends StatelessWidget {
   final bool isSelected;
   final double? watchedPercent;
   final EpisodeProgressInfo? progress;
+  final DownloadedEpisode? download;
+  final String? selectedProviderId;
   final Color accent;
   final VoidCallback onTap;
   final VoidCallback? onOptions;
@@ -560,78 +607,93 @@ class _EpisodeTile extends StatelessWidget {
                             children: [
                               // Top line: Episode number tracking + badges
                               Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    'EPISODE ${ep.number}',
-                                    style: TextStyle(
-                                      color: isSelected ? accent : cs.primary,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 10.5,
-                                      letterSpacing: 0.8,
+                                  Expanded(
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          'EPISODE ${ep.number}',
+                                          style: TextStyle(
+                                            color: isSelected
+                                                ? accent
+                                                : cs.primary,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 10.5,
+                                            letterSpacing: 0.8,
+                                          ),
+                                        ),
+                                        if (ep.filler)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.amber.withValues(
+                                                alpha: isDark ? 0.20 : 0.15,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              border: Border.all(
+                                                color: Colors.amber.withValues(
+                                                  alpha: 0.5,
+                                                ),
+                                                width: 0.8,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              'FILLER',
+                                              style: TextStyle(
+                                                color: Colors.amber.shade700,
+                                                fontSize: 8.5,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.3,
+                                              ),
+                                            ),
+                                          ),
+                                        if (ep.recap)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: cs.tertiaryContainer
+                                                  .withValues(alpha: 0.6),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              'RECAP',
+                                              style: TextStyle(
+                                                color: cs.onTertiaryContainer,
+                                                fontSize: 8.5,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.3,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
-                                  if (ep.filler) ...[
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.amber.withValues(
-                                          alpha: isDark ? 0.20 : 0.15,
-                                        ),
-                                        borderRadius: BorderRadius.circular(4),
-                                        border: Border.all(
-                                          color: Colors.amber.withValues(
-                                            alpha: 0.5,
-                                          ),
-                                          width: 0.8,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'FILLER',
-                                        style: TextStyle(
-                                          color: Colors.amber.shade700,
-                                          fontSize: 8.5,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.3,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                  if (ep.recap) ...[
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: cs.tertiaryContainer.withValues(
-                                          alpha: 0.6,
-                                        ),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        'RECAP',
-                                        style: TextStyle(
-                                          color: cs.onTertiaryContainer,
-                                          fontSize: 8.5,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.3,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                  const Spacer(),
-                                  if (isCompleted) ...[
-                                    Icon(
-                                      Icons.check_circle_rounded,
-                                      color: Colors.green.shade400,
+                                  const SizedBox(width: 6),
+                                  if (download != null) ...[
+                                    _EpisodeDownloadBadge(
+                                      download: download!,
+                                      animeId: anime.id,
+                                      episodeNumber: ep.number,
+                                      audio: ep.audio.name,
+                                      selectedProviderId: selectedProviderId,
+                                      accent: accent,
                                       size: 15,
                                     ),
-                                    const SizedBox(width: 4),
+                                    if (onOptions != null)
+                                      const SizedBox(width: 5),
                                   ],
                                   if (onOptions != null)
                                     InkResponse(
@@ -781,6 +843,8 @@ class _EpisodeCardTile extends StatelessWidget {
     required this.isSelected,
     required this.watchedPercent,
     this.progress,
+    this.download,
+    this.selectedProviderId,
     required this.accent,
     required this.onTap,
     this.onOptions,
@@ -791,6 +855,8 @@ class _EpisodeCardTile extends StatelessWidget {
   final bool isSelected;
   final double? watchedPercent;
   final EpisodeProgressInfo? progress;
+  final DownloadedEpisode? download;
+  final String? selectedProviderId;
   final Color accent;
   final VoidCallback onTap;
   final VoidCallback? onOptions;
@@ -1032,10 +1098,14 @@ class _EpisodeCardTile extends StatelessWidget {
                               ),
                             ],
                             const Spacer(),
-                            if (isCompleted)
-                              Icon(
-                                Icons.check_circle_rounded,
-                                color: Colors.green.shade400,
+                            if (download != null)
+                              _EpisodeDownloadBadge(
+                                download: download!,
+                                animeId: anime.id,
+                                episodeNumber: ep.number,
+                                audio: ep.audio.name,
+                                selectedProviderId: selectedProviderId,
+                                accent: accent,
                                 size: 13,
                               ),
                           ],
@@ -1075,6 +1145,8 @@ class _EpisodeNumberChip extends StatelessWidget {
     required this.ep,
     required this.isSelected,
     required this.watchedPercent,
+    this.download,
+    this.selectedProviderId,
     required this.accent,
     required this.onTap,
     this.onOptions,
@@ -1083,6 +1155,8 @@ class _EpisodeNumberChip extends StatelessWidget {
   final EpisodeItem ep;
   final bool isSelected;
   final double? watchedPercent;
+  final DownloadedEpisode? download;
+  final String? selectedProviderId;
   final Color accent;
   final VoidCallback onTap;
   final VoidCallback? onOptions;
@@ -1167,6 +1241,50 @@ class _EpisodeNumberChip extends StatelessWidget {
                         ),
                       ),
                     ),
+                  if (download?.status == DownloadStatus.completed)
+                    Positioned(
+                      bottom: 2,
+                      right: 3,
+                      child: Builder(
+                        builder: (context) {
+                          final isOtherAudio =
+                              download!.audio != ep.audio.name;
+                          final isOtherProvider =
+                              selectedProviderId != null &&
+                              download!.providerId != null &&
+                              download!.providerId != selectedProviderId;
+                          final iconColor = isSelected
+                              ? Colors.white.withValues(
+                                  alpha: isOtherProvider ? 0.72 : 1.0,
+                                )
+                              : (isOtherProvider
+                                    ? cs.onSurfaceVariant.withValues(alpha: 0.72)
+                                    : accent);
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isOtherAudio)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 1),
+                                  child: Text(
+                                    download!.audio == 'dub' ? 'D' : 'S',
+                                    style: TextStyle(
+                                      fontSize: 7.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: iconColor,
+                                    ),
+                                  ),
+                                ),
+                              Icon(
+                                Icons.download_done_rounded,
+                                size: 11,
+                                color: iconColor,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1174,5 +1292,127 @@ class _EpisodeNumberChip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+
+class _EpisodeDownloadBadge extends StatelessWidget {
+  const _EpisodeDownloadBadge({
+    required this.download,
+    required this.animeId,
+    required this.episodeNumber,
+    required this.audio,
+    this.selectedProviderId,
+    required this.accent,
+    this.size = 15,
+  });
+
+  final DownloadedEpisode download;
+  final int animeId;
+  final int episodeNumber;
+  final String audio;
+  final String? selectedProviderId;
+  final Color accent;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isOtherAudio = download.audio != audio;
+    final isOtherProvider =
+        selectedProviderId != null &&
+        download.providerId != null &&
+        download.providerId != selectedProviderId;
+    final badgeColor = isOtherProvider
+        ? cs.onSurfaceVariant.withValues(alpha: 0.72)
+        : accent;
+    final otherAudioChip = isOtherAudio
+        ? Container(
+            margin: const EdgeInsets.only(left: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 1),
+            decoration: BoxDecoration(
+              color: (isOtherProvider ? cs.onSurfaceVariant : accent)
+                  .withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              download.audio.toUpperCase(),
+              style: TextStyle(
+                fontSize: 8,
+                fontWeight: FontWeight.w800,
+                color: badgeColor,
+                height: 1.1,
+              ),
+            ),
+          )
+        : null;
+
+    Widget wrapWithAudioChip(Widget iconWidget) {
+      if (otherAudioChip == null) return iconWidget;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [iconWidget, otherAudioChip],
+      );
+    }
+
+    switch (download.status) {
+      case DownloadStatus.completed:
+        final tooltipMsg = isOtherAudio
+            ? 'Downloaded in ${download.audio.toUpperCase()}${download.providerId != null ? ' via ${download.providerId}' : ''}'
+            : (isOtherProvider
+                  ? 'Downloaded via ${download.providerId}'
+                  : 'Downloaded');
+        return Tooltip(
+          message: tooltipMsg,
+          child: wrapWithAudioChip(
+            Icon(
+              Icons.download_done_rounded,
+              size: size,
+              color: badgeColor,
+            ),
+          ),
+        );
+      case DownloadStatus.downloading:
+      case DownloadStatus.queued:
+        final key = DownloadManager.taskKey(
+          animeId,
+          episodeNumber,
+          download.audio,
+        );
+        return ValueListenableBuilder<Map<String, double>>(
+          valueListenable: DownloadManager.instance.progressNotifier,
+          builder: (context, map, _) {
+            final frac = map[key];
+            final spinnerSize = size + 5;
+            return wrapWithAudioChip(
+              SizedBox(
+                width: spinnerSize,
+                height: spinnerSize,
+                child: CircularProgressIndicator(
+                  value: download.status == DownloadStatus.downloading
+                      ? frac
+                      : null,
+                  strokeWidth: 2.5,
+                  color: badgeColor,
+                ),
+              ),
+            );
+          },
+        );
+      case DownloadStatus.paused:
+        return Icon(
+          Icons.pause_circle_outline_rounded,
+          size: size,
+          color: cs.onSurfaceVariant,
+        );
+      case DownloadStatus.failed:
+        return Icon(
+          Icons.error_outline_rounded,
+          size: size,
+          color: cs.error,
+        );
+      default:
+        return const SizedBox.shrink();
+    }
   }
 }

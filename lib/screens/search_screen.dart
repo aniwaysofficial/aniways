@@ -8,6 +8,7 @@ import 'package:aniways/core/scroll/app_scroll.dart';
 import 'package:aniways/core/services/blurred_cover_service.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
+import 'package:aniways/core/widgets/aniways_refresh_indicator.dart';
 import 'package:aniways/core/widgets/one_ui_scroll_view.dart';
 import 'package:aniways/navigation/main_navigation.dart'
     show navBarClearance, pushFullScreen;
@@ -269,7 +270,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final inset = pageInset(context);
 
     return Scaffold(
-      body: RefreshIndicator(
+      body: AniwaysRefreshIndicator(
         onRefresh: _refreshAll,
         child: CustomScrollView(
           controller: _scroll,

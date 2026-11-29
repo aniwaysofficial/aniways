@@ -465,6 +465,19 @@ class BackupRestoreService {
       for (final p in progress) {
         referencedAnimeIds.add(p.animeId);
       }
+
+      final dailyStats = await _db.select(_db.dailyWatchStats).get();
+      dataMap['daily_watch_stats'] = dailyStats.map((s) => {
+        'dateKey': s.dateKey,
+        'animeId': s.animeId,
+        'watchedMs': s.watchedMs,
+        'subWatchedMs': s.subWatchedMs,
+        'dubWatchedMs': s.dubWatchedMs,
+        'updatedAt': s.updatedAt.toIso8601String(),
+      }).toList();
+      for (final s in dailyStats) {
+        referencedAnimeIds.add(s.animeId);
+      }
     }
 
     // 4. Anime Records: export metadata for all referenced anime to guarantee foreign key integrity
@@ -755,6 +768,7 @@ class BackupRestoreService {
               .go();
         }
         if (restoreProgress) {
+          await _db.delete(_db.dailyWatchStats).go();
           await _db.delete(_db.episodeProgress).go();
           await _db.delete(_db.watchHistory).go();
         }
@@ -990,6 +1004,45 @@ class BackupRestoreService {
           if (companions.isNotEmpty) {
             await _db.batch((b) {
               b.insertAllOnConflictUpdate(_db.episodeProgress, companions);
+            });
+          }
+        }
+
+        final rawDailyStats = data['daily_watch_stats'] as List<dynamic>?;
+        if (rawDailyStats != null) {
+          final companions = <DailyWatchStatsCompanion>[];
+          for (final item in rawDailyStats) {
+            if (item is Map<String, dynamic>) {
+              final dateKey = item['dateKey']?.toString();
+              final animeId = (item['animeId'] as num?)?.toInt();
+              if (dateKey != null && dateKey.isNotEmpty && animeId != null) {
+                companions.add(
+                  DailyWatchStatsCompanion.insert(
+                    dateKey: dateKey,
+                    animeId: animeId,
+                    watchedMs: Value(
+                      (item['watchedMs'] as num?)?.toInt() ?? 0,
+                    ),
+                    subWatchedMs: Value(
+                      (item['subWatchedMs'] as num?)?.toInt() ?? 0,
+                    ),
+                    dubWatchedMs: Value(
+                      (item['dubWatchedMs'] as num?)?.toInt() ?? 0,
+                    ),
+                    updatedAt: Value(
+                      DateTime.tryParse(
+                            item['updatedAt']?.toString() ?? '',
+                          ) ??
+                          DateTime.now(),
+                    ),
+                  ),
+                );
+              }
+            }
+          }
+          if (companions.isNotEmpty) {
+            await _db.batch((b) {
+              b.insertAllOnConflictUpdate(_db.dailyWatchStats, companions);
             });
           }
         }

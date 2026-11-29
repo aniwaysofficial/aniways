@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:aniways/core/database/repositories/collection_repository.dart';
+import 'package:aniways/core/database/repositories/offline_cache_repository.dart';
 import 'package:aniways/core/database/repositories/subscription_repository.dart';
 import 'package:aniways/core/database/repositories/watch_repository.dart';
 import 'package:aniways/core/network/anilist_service.dart';
@@ -147,11 +148,13 @@ class _AnimeDetailsScreenBodyState extends State<_AnimeDetailsScreenBody> {
     if (_globalGenreCovers == null) {
       _loadGenreCovers();
     }
-    if (_selectedTab == 1) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _initWatchTab();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        MainNavigation.detailsPillDepth.value++;
+        MainNavigation.activeAnimeDetailsId.value = widget.anime.id;
+      }
+      if (mounted && _selectedTab == 1) _initWatchTab();
+    });
   }
 
   @override
@@ -228,6 +231,15 @@ class _AnimeDetailsScreenBodyState extends State<_AnimeDetailsScreenBody> {
 
   @override
   void dispose() {
+    final leavingId = widget.anime.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final next = MainNavigation.detailsPillDepth.value - 1;
+      MainNavigation.detailsPillDepth.value = next < 0 ? 0 : next;
+      if (next <= 0 || MainNavigation.activeAnimeDetailsId.value == leavingId) {
+        MainNavigation.activeAnimeDetailsId.value = null;
+        MainNavigation.activeDetailsTheme.value = null;
+      }
+    });
     if (_ownRoute != null) {
       MainNavigation.removeRouteRailTheme(_ownRoute!);
       _ownRoute = null;
@@ -255,12 +267,25 @@ class _AnimeDetailsScreenBodyState extends State<_AnimeDetailsScreenBody> {
   }
 
   Future<void> _load() async {
+    if (_details == null) {
+      final cachedRaw =
+          await OfflineCacheRepository.instance.getAnimeDetails(widget.anime.id);
+      if (cachedRaw != null && mounted && _details == null) {
+        final cached = AnimeDetails.fromJson(cachedRaw);
+        _details = cached;
+        _detailsNotifier.value = cached;
+      }
+    }
+
     try {
       final raw = await anilistService.details(widget.anime.id);
       if (!mounted) return;
       final d = AnimeDetails.fromJson(raw);
       _details = d;
       _detailsNotifier.value = d;
+      unawaited(
+        OfflineCacheRepository.instance.saveAnimeDetails(widget.anime.id, raw),
+      );
       if (d.media.isUpcoming && _hasOpenedWatchTab) {
         _initWatchTab();
       }
@@ -276,7 +301,9 @@ class _AnimeDetailsScreenBodyState extends State<_AnimeDetailsScreenBody> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e);
+      if (_details == null) {
+        setState(() => _error = e);
+      }
     }
   }
 
@@ -334,9 +361,11 @@ class _AnimeDetailsScreenBodyState extends State<_AnimeDetailsScreenBody> {
     );
   }
 
+  ThemeData? _lastScopedTheme;
+
   void _openCollectionStatusSheet() {
     final media = _details?.media ?? widget.anime;
-    showCollectionStatusSheet(context, media);
+    showCollectionStatusSheet(context, media, theme: _lastScopedTheme);
   }
 
   void _onShare() {
@@ -556,6 +585,17 @@ class _AnimeDetailsScreenBodyState extends State<_AnimeDetailsScreenBody> {
           isPureBlack: isPureBlack,
           useCoverColor: useCoverColor,
         );
+        _lastScopedTheme = scopedTheme;
+
+        final currentRoute = ModalRoute.of(context);
+        if ((currentRoute == null || currentRoute.isCurrent) &&
+            MainNavigation.activeDetailsTheme.value != scopedTheme) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && (currentRoute == null || currentRoute.isCurrent)) {
+              MainNavigation.activeDetailsTheme.value = scopedTheme;
+            }
+          });
+        }
 
         if (context.hasSideNav) {
           final route = ModalRoute.of(context);

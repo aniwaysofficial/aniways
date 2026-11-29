@@ -3,8 +3,12 @@ import 'package:drift_flutter/drift_flutter.dart';
 
 import 'tables/anime_preferences.dart';
 import 'tables/anime_records.dart';
+import 'tables/cached_anime_details.dart';
+import 'tables/cached_provider_episodes.dart';
 import 'tables/collection_entries.dart';
 import 'tables/collections.dart';
+import 'tables/daily_watch_stats.dart';
+import 'tables/downloaded_episodes.dart';
 import 'tables/episode_progress.dart';
 import 'tables/episode_subscriptions.dart';
 import 'tables/extension_repositories.dart';
@@ -23,6 +27,10 @@ part 'app_database.g.dart';
   EpisodeSubscriptions,
   InstalledExtensions,
   ExtensionRepositories,
+  DailyWatchStats,
+  DownloadedEpisodes,
+  CachedAnimeDetails,
+  CachedProviderEpisodes,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase._() : super(_openConnection());
@@ -35,7 +43,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase() => instance;
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration {
@@ -51,6 +59,16 @@ class AppDatabase extends _$AppDatabase {
         if (from < 3) {
           await m.createTable(installedExtensions);
           await m.createTable(extensionRepositories);
+        }
+        if (from < 4) {
+          await m.createTable(dailyWatchStats);
+        }
+        if (from < 5) {
+          await m.createTable(downloadedEpisodes);
+        }
+        if (from < 6) {
+          await m.createTable(cachedAnimeDetails);
+          await m.createTable(cachedProviderEpisodes);
         }
       },
       beforeOpen: (details) async {
@@ -77,6 +95,11 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(
             'CREATE INDEX IF NOT EXISTS idx_episode_progress_updated_at '
             'ON episode_progress(updated_at DESC);',
+          );
+          // Index for daily watch stats date-range queries
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_daily_watch_stats_date_key '
+            'ON daily_watch_stats(date_key DESC);',
           );
         } catch (_) {}
       },

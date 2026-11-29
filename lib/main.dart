@@ -1,10 +1,11 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:aniways/core/logger.dart';
 import 'package:aniways/core/scroll/app_scroll.dart';
 import 'package:provider/provider.dart';
-import 'package:dynamic_color/dynamic_color.dart';
+import 'package:aniways/core/theme/app_dynamic_color_builder.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'package:aniways/core/constants.dart';
@@ -12,11 +13,13 @@ import 'package:aniways/core/extensions/manager/extension_manager.dart';
 import 'package:aniways/core/services/app_info_service.dart';
 import 'package:aniways/core/services/background_notification_worker.dart';
 import 'package:aniways/core/services/backup_restore_service.dart';
+import 'package:aniways/core/services/download_manager.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
 import 'package:aniways/core/services/notification_service.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/theme/app_theme.dart';
 import 'package:aniways/core/update/update_service.dart';
+import 'package:aniways/core/widgets/global_status_pill_overlay.dart';
 import 'package:aniways/core/widgets/update_bottom_sheet.dart';
 import 'package:aniways/models/anime_media.dart';
 import 'package:aniways/navigation/main_navigation.dart';
@@ -89,9 +92,8 @@ const String _kSentryDsn =
     'https://74ed062158fd2bd2b0880f47b5eaca81@o4512481811365888.ingest.de.sentry.io/4512481817788496';
 
 void _startDeferredServices() {
-  // Defer non-critical services until after the UI has mounted and rendered its first frame.
-  // This eliminates the 2-4 second splash freeze while ensuring background workers,
-  // extension engines, and notifications are fully operational.
+  // Delay non-essential services until the UI renders,
+  // reducing the 2–4 second splash freeze while keeping background services fully functional.
   unawaited(() async {
     // 1. Notification system and background WorkManager registration
     try {
@@ -133,14 +135,15 @@ void main() async {
   ]);
 
   _setupNotificationNavigation();
+  unawaited(DownloadManager.instance.restorePendingDownloads());
 
   final app = MultiProvider(
     providers: [ChangeNotifierProvider(create: (_) => ThemeProvider())],
     child: const AniwaysApp(),
   );
 
-  // If user disabled crash reporting in settings, launch app directly without Sentry initialization
-  if (!SharedPreferencesService().isCrashReportingEnabled) {
+  // In debug mode or if user disabled crash reporting in settings, launch app directly without Sentry initialization
+  if (kDebugMode || !SharedPreferencesService().isCrashReportingEnabled) {
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
       log.e(
@@ -178,15 +181,15 @@ void main() async {
       };
     },
     appRunner: () {
-      runApp(
-        DefaultAssetBundle(
-          bundle: SentryAssetBundle(),
-          child: app,
-        ),
-      );
+      runApp(DefaultAssetBundle(bundle: SentryAssetBundle(), child: app));
       _startDeferredServices();
     },
   );
+
+  final country = PlatformDispatcher.instance.locale.countryCode;
+  if (country != null && country.isNotEmpty) {
+    Sentry.configureScope((scope) => scope.setTag('country', country));
+  }
 }
 
 class AniwaysApp extends StatefulWidget {
@@ -197,6 +200,17 @@ class AniwaysApp extends StatefulWidget {
 }
 
 class _AniwaysAppState extends State<AniwaysApp> {
+  final ValueNotifier<bool> _hasRootOverlayRoute = ValueNotifier<bool>(false);
+  late final _RootOverlayObserver _rootObserver = _RootOverlayObserver(
+    _hasRootOverlayRoute,
+  );
+
+  @override
+  void dispose() {
+    _hasRootOverlayRoute.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -211,9 +225,9 @@ class _AniwaysAppState extends State<AniwaysApp> {
 
   @override
   Widget build(BuildContext context) {
-    // DynamicColorBuilder provides the device's wallpaper-derived ColorScheme
+    // AppDynamicColorBuilder provides the device's wallpaper-derived ColorScheme
     // (Android 12+ only; null on other platforms).
-    return DynamicColorBuilder(
+    return AppDynamicColorBuilder(
       builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
         return Consumer<ThemeProvider>(
           builder: (context, themeProvider, child) {
@@ -226,6 +240,23 @@ class _AniwaysAppState extends State<AniwaysApp> {
 
             return MaterialApp(
               navigatorKey: appNavigatorKey,
+              navigatorObservers: [
+                _rootObserver,
+                if (!kDebugMode &&
+                    SharedPreferencesService().isCrashReportingEnabled)
+                  SentryNavigatorObserver(),
+              ],
+              builder: (context, child) {
+                return Stack(
+                  children: [
+                    ?child,
+                    GlobalStatusPillOverlay(
+                      hasRootOverlayRoute: _hasRootOverlayRoute,
+                      navigatorKey: appNavigatorKey,
+                    ),
+                  ],
+                );
+              },
               title: AppConstants.appName,
               debugShowCheckedModeBanner: false,
               // Soft bouncing scroll, and lists/carousels that can also be
@@ -259,3 +290,48 @@ class _AniwaysAppState extends State<AniwaysApp> {
     );
   }
 }
+
+class _RootOverlayObserver extends NavigatorObserver {
+  _RootOverlayObserver(this.hasOverlay);
+
+  final ValueNotifier<bool> hasOverlay;
+  int _depth = 0;
+
+  void _sync() {
+    final next = _depth > 1;
+    if (hasOverlay.value != next) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        hasOverlay.value = next;
+      });
+    }
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _depth++;
+    MainNavigation.trackPopupPush(route);
+    _sync();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _depth = (_depth - 1).clamp(0, 999);
+    MainNavigation.trackPopupPop(route);
+    _sync();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _depth = (_depth - 1).clamp(0, 999);
+    MainNavigation.trackPopupPop(route);
+    _sync();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) MainNavigation.trackPopupPop(oldRoute);
+    if (newRoute != null) MainNavigation.trackPopupPush(newRoute);
+    _sync();
+  }
+}
+

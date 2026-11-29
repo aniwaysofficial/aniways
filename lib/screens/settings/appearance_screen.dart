@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:dynamic_color/dynamic_color.dart';
+import 'package:aniways/core/theme/app_dynamic_color_builder.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -630,7 +630,7 @@ class _PaletteCarouselState extends State<_PaletteCarousel> {
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
 
-    return DynamicColorBuilder(
+    return AppDynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
         final dynamicScheme = brightness == Brightness.dark
             ? darkDynamic
@@ -882,7 +882,7 @@ class _FineTuning extends StatelessWidget {
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
 
-    return DynamicColorBuilder(
+    return AppDynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
         final wallpaper = brightness == Brightness.dark
             ? darkDynamic

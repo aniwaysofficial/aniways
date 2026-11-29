@@ -8,6 +8,7 @@ import 'package:aniways/core/extensions/manager/repo_sync_service.dart';
 import 'package:aniways/core/extensions/models/extension_manifest.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
+import 'package:aniways/core/widgets/aniways_refresh_indicator.dart';
 import 'package:aniways/core/widgets/extension_icon.dart';
 import 'package:aniways/core/widgets/aniways_snackbar.dart';
 
@@ -313,7 +314,7 @@ class BrowseExtensionsTabState extends State<BrowseExtensionsTab>
         Expanded(
           child: _isLoading && _items.isEmpty
               ? const _BrowseCatalogSkeletonList()
-              : RefreshIndicator(
+              : AniwaysRefreshIndicator(
                   onRefresh: _loadCatalog,
                   child: filtered.isEmpty
                       ? ListView(
@@ -423,7 +424,9 @@ class BrowseExtensionsTabState extends State<BrowseExtensionsTab>
               children: [
                 Positioned.fill(
                   child: CircularProgressIndicator(
-                    strokeWidth: 4.5,
+                    padding: EdgeInsets.zero,
+                    strokeWidth: 3.5,
+                    strokeAlign: CircularProgressIndicator.strokeAlignInside,
                     strokeCap: StrokeCap.round,
                     color: cs.primary,
                     backgroundColor: cs.primary.withValues(alpha: 0.18),
@@ -513,10 +516,8 @@ class BrowseExtensionsTabState extends State<BrowseExtensionsTab>
                         ),
                       ),
                     ),
-                    if (isVerifiedExtension(m))
-                      const VerifiedBadge(),
-                    if (m.isAdult)
-                      const AdultBadge(),
+                    if (isVerifiedExtension(m)) const VerifiedBadge(),
+                    if (m.isAdult) const AdultBadge(),
                   ],
                 ),
                 const SizedBox(height: 2),

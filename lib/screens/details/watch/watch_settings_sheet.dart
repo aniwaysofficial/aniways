@@ -781,10 +781,7 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                     final String subtitleText;
                     final Color statusColor;
 
-                    if (!isOnline) {
-                      subtitleText = 'Offline';
-                      statusColor = const Color(0xFFF44336);
-                    } else if (probed != null) {
+                    if (probed != null) {
                       final hasSub = probed.hasSub;
                       final hasDub = probed.hasDub;
                       if (!hasSub && !hasDub) {
@@ -794,12 +791,17 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                         final parts = <String>[];
                         if (hasSub) parts.add('SUB (${probed.sub.length})');
                         if (hasDub) parts.add('DUB (${probed.dub.length})');
-                        if (provider.latencyMs != null) {
+                        if (wp.isOfflineMode) {
+                          parts.add('Offline');
+                        } else if (provider.latencyMs != null) {
                           parts.add('${provider.latencyMs}ms');
                         }
                         subtitleText = parts.join(' · ');
                         statusColor = const Color(0xFF4CAF50);
                       }
+                    } else if (!isOnline) {
+                      subtitleText = 'Offline';
+                      statusColor = const Color(0xFFF44336);
                     } else if (isProbing) {
                       subtitleText = 'Checking availability...';
                       statusColor = const Color(0xFFFFB300);
@@ -816,7 +818,7 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
                       statusColor = const Color(0xFF4CAF50);
                     }
 
-                    final isEnabled = isOnline;
+                    final isEnabled = isOnline || probed != null;
 
                     return ListTile(
                       enabled: isEnabled,

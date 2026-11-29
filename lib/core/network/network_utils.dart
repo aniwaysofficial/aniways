@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:aniways/core/logger.dart';
-import 'package:aniways/core/widgets/aniways_snackbar.dart';
-import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
 
 /// Singleton that monitors network connectivity and provides a convenient
 /// [executeRequest] wrapper with automatic retry-on-reconnect behaviour.
@@ -34,17 +32,22 @@ class NetworkUtils with WidgetsBindingObserver {
 
   // ── Dependencies ────────────────────────────────────────────────────
   final Connectivity _connectivity = Connectivity();
-  final InternetConnection _internetChecker = InternetConnection();
 
   // ── Subscriptions ───────────────────────────────────────────────────
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
-  StreamSubscription<InternetStatus>? _internetSub;
 
   // ── State ───────────────────────────────────────────────────────────
   bool _hasInternet = true;
   bool _isShowingDisconnectedUI = false;
-  BuildContext? _currentContext;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
+
+  /// Reactive connectivity status (`true` when online).
+  final ValueNotifier<bool> isOnlineNotifier = ValueNotifier<bool>(true);
+
+  /// Briefly `true` when transitioning back online so the status pill can show
+  /// a "Back online" state before hiding.
+  final ValueNotifier<bool> showBackOnlineNotifier = ValueNotifier<bool>(false);
+  Timer? _backOnlineTimer;
 
   // ── Debounce timers ─────────────────────────────────────────────────
   Timer? _connectTimer;
@@ -57,8 +60,11 @@ class NetworkUtils with WidgetsBindingObserver {
   /// Whether the device currently has internet access (synchronous check).
   bool get hasInternet => _hasInternet;
 
-  /// Asynchronous internet check via the checker library.
-  Future<bool> checkConnection() => _internetChecker.hasInternetAccess;
+  /// Asynchronous internet check via connectivity transport.
+  Future<bool> checkConnection() async {
+    final results = await _connectivity.checkConnectivity();
+    return results.any((r) => r != ConnectivityResult.none);
+  }
 
   /// Whether the current connectivity type is Wi-Fi.
   Future<bool> get isWifi async {
@@ -70,22 +76,20 @@ class NetworkUtils with WidgetsBindingObserver {
 
   /// Start monitoring. Call once from your root widget's [initState].
   void initialize(BuildContext context) {
-    _currentContext = context;
+    _connectivitySub?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
 
-    _connectivitySub = _connectivity.onConnectivityChanged.listen((_) {
-      _recheckInternet();
-    });
-
-    _internetSub = _internetChecker.onStatusChange.listen((status) {
-      if (status == InternetStatus.connected) {
-        _onConnected();
-      } else {
+    _connectivitySub = _connectivity.onConnectivityChanged.listen((results) {
+      if (results.every((r) => r == ConnectivityResult.none)) {
         _onDisconnected();
+      } else {
+        _onConnected();
       }
     });
 
     // Register lifecycle observer (the class itself is the observer via mixin).
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_recheckInternet());
 
     log.d('NetworkUtils initialised');
   }
@@ -93,10 +97,8 @@ class NetworkUtils with WidgetsBindingObserver {
   /// Clean up listeners and timers.
   void dispose() {
     _connectivitySub?.cancel();
-    _internetSub?.cancel();
     _cancelTimers();
     WidgetsBinding.instance.removeObserver(this);
-    _currentContext = null;
   }
 
   // ── Lifecycle handling ──────────────────────────────────────────────
@@ -130,11 +132,9 @@ class NetworkUtils with WidgetsBindingObserver {
     Duration retryDelay = const Duration(seconds: 1),
     bool quickCheck = true,
   }) async {
-    _currentContext = context;
-
     // Optional upfront check.
     if (!quickCheck) {
-      final connected = await _internetChecker.hasInternetAccess;
+      final connected = await checkConnection();
       if (!connected) {
         _onDisconnected();
         if (autoRetry) {
@@ -164,12 +164,14 @@ class NetworkUtils with WidgetsBindingObserver {
   // ── Private helpers ─────────────────────────────────────────────────
 
   Future<void> _recheckInternet() async {
-    final connected = await _internetChecker.hasInternetAccess;
-    if (connected) {
-      _onConnected();
-    } else {
-      _onDisconnected();
-    }
+    try {
+      final results = await _connectivity.checkConnectivity();
+      if (results.every((r) => r == ConnectivityResult.none)) {
+        _onDisconnected();
+      } else {
+        _onConnected();
+      }
+    } catch (_) {}
   }
 
   void _onDisconnected() {
@@ -178,20 +180,13 @@ class NetworkUtils with WidgetsBindingObserver {
     _connectTimer?.cancel();
     _disconnectTimer?.cancel();
     _disconnectTimer = Timer(_disconnectDelay, () {
-      if (!_isShowingDisconnectedUI && _currentContext != null) {
+      if (!_isShowingDisconnectedUI) {
+        _backOnlineTimer?.cancel();
+        showBackOnlineNotifier.value = false;
         _hasInternet = false;
         _isShowingDisconnectedUI = true;
+        isOnlineNotifier.value = false;
         log.w('No internet connection');
-
-        // Show a persistent snackbar.
-        if (_currentContext != null) {
-          AniwaysSnackBar.error(
-            _currentContext!,
-            message: 'No Internet Connection',
-            icon: Icons.wifi_off_rounded,
-            duration: const Duration(days: 365),
-          );
-        }
       }
     });
   }
@@ -202,22 +197,22 @@ class NetworkUtils with WidgetsBindingObserver {
 
     if (_lifecycleState != AppLifecycleState.resumed) {
       _hasInternet = true;
+      isOnlineNotifier.value = true;
       return;
     }
 
     _connectTimer = Timer(_connectDelay, () {
-      if (_isShowingDisconnectedUI && _currentContext != null) {
-        _hasInternet = true;
-        _isShowingDisconnectedUI = false;
+      final wasOffline = _isShowingDisconnectedUI || !_hasInternet;
+      _hasInternet = true;
+      _isShowingDisconnectedUI = false;
+      isOnlineNotifier.value = true;
 
-        AniwaysSnackBar.success(
-          _currentContext!,
-          message: 'Internet Connected',
-          icon: Icons.wifi_rounded,
-          duration: const Duration(seconds: 2),
-        );
-      } else if (!_hasInternet) {
-        _hasInternet = true;
+      if (wasOffline) {
+        _backOnlineTimer?.cancel();
+        showBackOnlineNotifier.value = true;
+        _backOnlineTimer = Timer(const Duration(milliseconds: 2400), () {
+          showBackOnlineNotifier.value = false;
+        });
       }
     });
   }
@@ -227,10 +222,10 @@ class NetworkUtils with WidgetsBindingObserver {
     Duration retryDelay,
   ) async {
     final completer = Completer<T>();
-    StreamSubscription<InternetStatus>? sub;
+    StreamSubscription<List<ConnectivityResult>>? sub;
 
-    sub = _internetChecker.onStatusChange.listen((status) async {
-      if (status == InternetStatus.connected) {
+    sub = _connectivity.onConnectivityChanged.listen((results) async {
+      if (results.any((r) => r != ConnectivityResult.none)) {
         await sub?.cancel();
         await Future.delayed(retryDelay);
         try {
@@ -248,6 +243,7 @@ class NetworkUtils with WidgetsBindingObserver {
   void _cancelTimers() {
     _connectTimer?.cancel();
     _disconnectTimer?.cancel();
+    _backOnlineTimer?.cancel();
   }
 }
 

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 
 import 'package:aniways/core/helpers.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
@@ -741,16 +742,10 @@ class _PlayerControlsState extends State<PlayerControls>
                   return Align(
                     alignment: Alignment.center,
                     child: IgnorePointer(
-                      child: SizedBox(
-                        width: 86,
-                        height: 86,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3.5,
-                          strokeCap: StrokeCap.round,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            widget.accent,
-                          ),
-                        ),
+                      child: M3EProgressIndicator.circularWavy(
+                        size: 72,
+                        strokeWidth: 3.5,
+                        color: widget.accent,
                       ),
                     ),
                   );

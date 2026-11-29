@@ -22,8 +22,22 @@ class ControlsTopBar extends StatelessWidget {
   final VoidCallback onInteract;
   final VoidCallback? onBack;
 
+  static String _formatEpisodeLabel(int number, String rawTitle) {
+    final trimmed = rawTitle.trim();
+    if (trimmed.isEmpty) return 'EP $number';
+    final generic = RegExp(
+      '^ep(?:isode)?\\s*0*$number\$',
+      caseSensitive: false,
+    );
+    if (generic.hasMatch(trimmed)) return 'EP $number';
+    return 'EP $number · $trimmed';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final animeTitle = anime?.title ?? wp.anime?.title ?? '';
+    final ep = wp.currentEpisode;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: Row(
@@ -50,20 +64,35 @@ class ControlsTopBar extends StatelessWidget {
           ),
 
           // Episode info & provider badge
-          if (wp.currentEpisode != null)
+          if (ep != null)
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (animeTitle.isNotEmpty) ...[
+                    Text(
+                      animeTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                  ],
                   Text(
-                    'EP ${wp.currentEpisode!.number} · ${wp.currentEpisode!.title}',
+                    _formatEpisodeLabel(ep.number, ep.title),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
+                    style: TextStyle(
+                      color: animeTitle.isNotEmpty
+                          ? Colors.white.withValues(alpha: 0.85)
+                          : Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
                     ),
                   ),
                   if (wp.selectedProviderId != null &&
@@ -83,7 +112,7 @@ class ControlsTopBar extends StatelessWidget {
                       child: Text(
                         wp.activeProviderDisplayName,
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.65),
+                          color: Colors.white.withValues(alpha: 0.62),
                           fontSize: 11,
                           fontWeight: FontWeight.w500,
                           letterSpacing: 0.2,

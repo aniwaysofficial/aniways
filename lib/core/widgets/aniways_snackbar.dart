@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +11,29 @@ enum AniwaysSnackBarVariant {
   info,
   success,
   error,
+}
+
+/// Payload rendered inside the unified bottom Dynamic Island pill overlay.
+class AniwaysToastData {
+  const AniwaysToastData({
+    required this.id,
+    required this.message,
+    required this.variant,
+    this.icon,
+    this.actionLabel,
+    this.onAction,
+    this.customAccent,
+    this.extraBottomMargin = 0.0,
+  });
+
+  final int id;
+  final String message;
+  final AniwaysSnackBarVariant variant;
+  final IconData? icon;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final Color? customAccent;
+  final double extraBottomMargin;
 }
 
 /// A One UI styled floating snackbar designed for Aniways.
@@ -23,6 +48,53 @@ enum AniwaysSnackBarVariant {
 /// - Built-in haptic feedback and icon badges.
 class AniwaysSnackBar {
   AniwaysSnackBar._();
+
+  /// Active transient action toast rendered in the unified bottom pill row.
+  static final ValueNotifier<AniwaysToastData?> activeToastNotifier =
+      ValueNotifier<AniwaysToastData?>(null);
+  static Timer? _toastTimer;
+  static int _nextToastId = 0;
+
+  /// Dismisses the currently displayed action toast immediately.
+  static void dismissCurrent() {
+    _toastTimer?.cancel();
+    _toastTimer = null;
+    activeToastNotifier.value = null;
+  }
+
+  static void _publishToast({
+    required String message,
+    required AniwaysSnackBarVariant variant,
+    IconData? icon,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration? duration,
+    double extraBottomMargin = 0.0,
+    Color? customAccent,
+  }) {
+    final effectiveDuration = duration ??
+        (actionLabel != null
+            ? const Duration(seconds: 4)
+            : const Duration(milliseconds: 2600));
+
+    _toastTimer?.cancel();
+    final id = ++_nextToastId;
+    activeToastNotifier.value = AniwaysToastData(
+      id: id,
+      message: message,
+      variant: variant,
+      icon: icon,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      customAccent: customAccent,
+      extraBottomMargin: extraBottomMargin,
+    );
+    _toastTimer = Timer(effectiveDuration, () {
+      if (activeToastNotifier.value?.id == id) {
+        activeToastNotifier.value = null;
+      }
+    });
+  }
 
   /// Calculates the floating bottom margin.
   ///
@@ -77,51 +149,6 @@ class AniwaysSnackBar {
     double extraBottomMargin = 0.0,
     Color? customAccent,
   }) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-
-    final Color accentColor = customAccent ??
-        switch (variant) {
-          AniwaysSnackBarVariant.error => cs.error,
-          AniwaysSnackBarVariant.success => cs.primary,
-          AniwaysSnackBarVariant.info => cs.primary,
-        };
-
-    final isPureBlack = isDark &&
-        (cs.surface == const Color(0xFF000000) ||
-            theme.scaffoldBackgroundColor == const Color(0xFF000000));
-
-    final Color bg = isPureBlack
-        ? Color.alphaBlend(
-            accentColor.withValues(
-              alpha: variant == AniwaysSnackBarVariant.error ? 0.20 : 0.14,
-            ),
-            const Color(0xFF16161A),
-          )
-        : isDark
-            ? Color.alphaBlend(
-                accentColor.withValues(
-                  alpha: variant == AniwaysSnackBarVariant.error ? 0.18 : 0.12,
-                ),
-                const Color(0xFF222226),
-              )
-            : Color.alphaBlend(
-                accentColor.withValues(
-                  alpha: variant == AniwaysSnackBarVariant.error ? 0.12 : 0.08,
-                ),
-                cs.surfaceContainerHighest,
-              );
-
-    final Color borderColor = Color.alphaBlend(
-      accentColor.withValues(
-        alpha: isDark
-            ? (variant == AniwaysSnackBarVariant.error ? 0.45 : 0.35)
-            : 0.28,
-      ),
-      cs.outlineVariant,
-    ).withValues(alpha: isDark ? 0.50 : 0.40);
-
     final effectiveIcon = icon ??
         switch (variant) {
           AniwaysSnackBarVariant.error => Icons.error_outline_rounded,
@@ -152,13 +179,55 @@ class AniwaysSnackBar {
       ),
       padding: EdgeInsets.zero,
       duration: effectiveDuration,
-      content: ValueListenableBuilder<bool>(
-        valueListenable: MainNavigation.navPillVisible,
-        builder: (ctx, pillVisible, child) {
+      content: ListenableBuilder(
+        listenable: Listenable.merge([
+          MainNavigation.navPillVisible,
+          MainNavigation.detailsPillDepth,
+        ]),
+        builder: (ctx, _) {
+          final pillVisible = MainNavigation.navPillVisible.value;
+          final inDetails = MainNavigation.detailsPillDepth.value > 0;
           final isKeyboardOpen = MediaQuery.viewInsetsOf(ctx).bottom > 0;
           final effectivePillVisible =
-              (hasBottomNavBar ?? (inheritedHasNavBar || pillVisible)) &&
-                  !isKeyboardOpen;
+              (hasBottomNavBar ??
+                  (inheritedHasNavBar || pillVisible || inDetails)) &&
+              !isKeyboardOpen;
+
+          // Resolve colors from the active overlay context (`ctx`) so when
+          // navigating back from a cover-themed screen, the snackbar updates
+          // immediately to the global app theme.
+          final liveTheme = Theme.of(ctx);
+          final liveCs = liveTheme.colorScheme;
+          final liveDark = liveTheme.brightness == Brightness.dark;
+          final liveAccent = (inDetails && customAccent != null)
+              ? customAccent
+              : switch (variant) {
+                  AniwaysSnackBarVariant.error => liveCs.error,
+                  AniwaysSnackBarVariant.success => liveCs.primary,
+                  AniwaysSnackBarVariant.info => liveCs.primary,
+                };
+          final isPureBlack = liveDark &&
+              (liveCs.surface == const Color(0xFF000000) ||
+                  liveTheme.scaffoldBackgroundColor == const Color(0xFF000000));
+          final bg = isPureBlack
+              ? Color.alphaBlend(
+                  liveAccent.withValues(
+                    alpha: variant == AniwaysSnackBarVariant.error ? 0.16 : 0.10,
+                  ),
+                  const Color(0xFF202024),
+                )
+              : Color.alphaBlend(
+                  liveAccent.withValues(
+                    alpha: liveDark
+                        ? (variant == AniwaysSnackBarVariant.error ? 0.24 : 0.22)
+                        : (variant == AniwaysSnackBarVariant.error ? 0.16 : 0.14),
+                  ),
+                  liveDark ? const Color(0xFF1E1E22) : const Color(0xFFE4E4E8),
+                );
+          final borderColor = Color.alphaBlend(
+            liveAccent.withValues(alpha: liveDark ? 0.32 : 0.24),
+            liveCs.outlineVariant,
+          ).withValues(alpha: liveDark ? 0.35 : 0.45);
 
           return AnimatedPadding(
             duration: const Duration(milliseconds: 240),
@@ -168,81 +237,84 @@ class AniwaysSnackBar {
                   ? (kNavBarHeight + kNavBarBottomMargin)
                   : 0.0,
             ),
-            child: child,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: borderColor, width: 0.9),
+                    boxShadow: [
+                      BoxShadow(
+                        color: liveAccent.withValues(
+                          alpha: liveDark ? 0.18 : 0.10,
+                        ),
+                        blurRadius: 18,
+                        spreadRadius: 1,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (effectiveIcon != null) ...[
+                        Icon(
+                          effectiveIcon,
+                          size: 16,
+                          color: liveAccent,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Text(
+                          message,
+                          style: TextStyle(
+                            color: liveCs.onSurface,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (actionLabel != null && onAction != null) ...[
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () {
+                            ScaffoldMessenger.of(ctx).hideCurrentSnackBar();
+                            onAction();
+                          },
+                          style: TextButton.styleFrom(
+                            foregroundColor: liveAccent,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            textStyle: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                          child: Text(actionLabel),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
           );
         },
-        child: Container(
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: borderColor, width: 0.9),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
-                blurRadius: 18,
-                spreadRadius: 0,
-                offset: const Offset(0, 5),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              if (effectiveIcon != null) ...[
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: isDark ? 0.20 : 0.14),
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    effectiveIcon,
-                    size: 17,
-                    color: accentColor,
-                  ),
-                ),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Text(
-                  message,
-                  style: TextStyle(
-                    color: cs.onSurface,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
-                    height: 1.25,
-                  ),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (actionLabel != null && onAction != null) ...[
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                    onAction();
-                  },
-                  style: TextButton.styleFrom(
-                    foregroundColor: accentColor,
-                    visualDensity: VisualDensity.compact,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
-                  ),
-                  child: Text(actionLabel),
-                ),
-              ],
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -260,21 +332,16 @@ class AniwaysSnackBar {
     Color? customAccent,
   }) {
     HapticFeedback.lightImpact();
-    final snackBar = create(
-      context,
+    _publishToast(
       message: message,
       variant: AniwaysSnackBarVariant.info,
       icon: icon,
       actionLabel: actionLabel,
       onAction: onAction,
       duration: duration,
-      hasBottomNavBar: hasBottomNavBar,
       extraBottomMargin: extraBottomMargin,
       customAccent: customAccent,
     );
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(snackBar);
   }
 
   /// Displays a success message.
@@ -290,21 +357,16 @@ class AniwaysSnackBar {
     Color? customAccent,
   }) {
     HapticFeedback.lightImpact();
-    final snackBar = create(
-      context,
+    _publishToast(
       message: message,
       variant: AniwaysSnackBarVariant.success,
       icon: icon ?? Icons.check_circle_rounded,
       actionLabel: actionLabel,
       onAction: onAction,
       duration: duration,
-      hasBottomNavBar: hasBottomNavBar,
       extraBottomMargin: extraBottomMargin,
       customAccent: customAccent,
     );
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(snackBar);
   }
 
   /// Displays an error or warning message.
@@ -320,21 +382,16 @@ class AniwaysSnackBar {
     Color? customAccent,
   }) {
     HapticFeedback.mediumImpact();
-    final snackBar = create(
-      context,
+    _publishToast(
       message: message,
       variant: AniwaysSnackBarVariant.error,
       icon: icon ?? Icons.error_outline_rounded,
       actionLabel: actionLabel,
       onAction: onAction,
       duration: duration,
-      hasBottomNavBar: hasBottomNavBar,
       extraBottomMargin: extraBottomMargin,
       customAccent: customAccent,
     );
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(snackBar);
   }
 
   /// Displays an info message.
@@ -350,21 +407,16 @@ class AniwaysSnackBar {
     Color? customAccent,
   }) {
     HapticFeedback.lightImpact();
-    final snackBar = create(
-      context,
+    _publishToast(
       message: message,
       variant: AniwaysSnackBarVariant.info,
       icon: icon ?? Icons.info_outline_rounded,
       actionLabel: actionLabel,
       onAction: onAction,
       duration: duration,
-      hasBottomNavBar: hasBottomNavBar,
       extraBottomMargin: extraBottomMargin,
       customAccent: customAccent,
     );
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(snackBar);
   }
 }
 

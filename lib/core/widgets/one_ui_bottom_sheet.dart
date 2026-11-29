@@ -47,8 +47,10 @@ Future<T?> showOneUiBottomSheet<T>({
   bool? showDragHandle,
   Color? backgroundColor,
   double topRadius = 24.0,
+  ThemeData? theme,
 }) {
-  final cs = Theme.of(context).colorScheme;
+  final callerTheme = theme ?? Theme.of(context);
+  final cs = callerTheme.colorScheme;
   return showModalBottomSheet<T>(
     context: context,
     useRootNavigator: useRootNavigator,
@@ -60,6 +62,94 @@ Future<T?> showOneUiBottomSheet<T>({
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius)),
     ),
-    builder: builder,
+    builder: (ctx) => Theme(
+      data: callerTheme,
+      child: builder(ctx),
+    ),
+  );
+}
+
+/// Opens a One UI confirmation bottom sheet with a drag handle, title, message,
+/// and side-by-side cancel/confirm buttons.
+///
+/// Returns `true` when confirmed, `false` when the secondary button is tapped,
+/// or `null` when dismissed via scrim tap / back navigation.
+Future<bool?> showOneUiConfirmSheet({
+  required BuildContext context,
+  required String title,
+  required String message,
+  String cancelLabel = 'Cancel',
+  required String confirmLabel,
+  IconData? confirmIcon,
+  bool destructive = false,
+}) {
+  return showOneUiBottomSheet<bool>(
+    context: context,
+    builder: (ctx) {
+      final cs = Theme.of(ctx).colorScheme;
+      final confirmStyle = FilledButton.styleFrom(
+        backgroundColor: destructive ? cs.error : cs.primary,
+        foregroundColor: destructive ? cs.onError : cs.onPrimary,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      );
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const OneUiDragHandle(margin: EdgeInsets.only(bottom: 14)),
+              Text(
+                title,
+                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: Text(cancelLabel),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: confirmIcon != null
+                        ? FilledButton.icon(
+                            style: confirmStyle,
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            icon: Icon(confirmIcon, size: 18),
+                            label: Text(confirmLabel),
+                          )
+                        : FilledButton(
+                            style: confirmStyle,
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            child: Text(confirmLabel),
+                          ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }

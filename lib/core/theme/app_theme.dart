@@ -130,6 +130,10 @@ class AppTheme {
         elevation: 0,
         actionTextColor: scheme.primary,
       ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        // ignore: deprecated_member_use
+        year2023: false,
+      ),
       extensions: [categories],
     );
   }

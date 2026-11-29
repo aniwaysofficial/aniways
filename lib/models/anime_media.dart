@@ -55,7 +55,8 @@ class AnimeMedia {
       idMal: json['idMal'] as int?,
       romajiTitle: romaji ?? english ?? 'Unknown title',
       englishTitle: english,
-      coverUrl: (cover['extraLarge'] as String?) ??
+      coverUrl:
+          (cover['extraLarge'] as String?) ??
           (cover['large'] as String?) ??
           (cover['medium'] as String?),
       bannerUrl: json['bannerImage'] as String?,
@@ -72,6 +73,43 @@ class AnimeMedia {
       nextAiring: NextAiring.fromJson(json['nextAiringEpisode']),
       isAdult: (json['isAdult'] as bool?) ?? false,
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    final hexColor = coverColor != null
+        ? '#${(coverColor! & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}'
+        : null;
+    return {
+      'id': id,
+      if (idMal != null) 'idMal': idMal,
+      'title': {
+        'romaji': romajiTitle,
+        if (englishTitle != null) 'english': englishTitle,
+      },
+      'coverImage': {
+        if (coverUrl != null) 'extraLarge': coverUrl,
+        'color': ?hexColor,
+      },
+      if (bannerUrl != null) 'bannerImage': bannerUrl,
+      if (format != null) 'format': format,
+      if (status != null) 'status': status,
+      if (episodes != null) 'episodes': episodes,
+      if (averageScore != null) 'averageScore': averageScore,
+      if (popularity != null) 'popularity': popularity,
+      'genres': genres,
+      if (startDate != null)
+        'startDate': {
+          if (startDate!.year != null) 'year': startDate!.year,
+          if (startDate!.month != null) 'month': startDate!.month,
+          if (startDate!.day != null) 'day': startDate!.day,
+        },
+      if (nextAiring != null)
+        'nextAiringEpisode': {
+          'episode': nextAiring!.episode,
+          'airingAt': nextAiring!.airingAt,
+        },
+      'isAdult': isAdult,
+    };
   }
 
   // ── Display helpers ─────────────────────────────────────────────────
@@ -296,5 +334,3 @@ class AiringSchedule {
     return 'Airing now';
   }
 }
-
-

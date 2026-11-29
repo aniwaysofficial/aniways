@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'package:aniways/core/network/anilist_service.dart' show AnilistService;
+import 'package:aniways/core/network/network_utils.dart';
 import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
+import 'package:aniways/core/widgets/aniways_refresh_indicator.dart';
 import 'package:aniways/navigation/main_navigation.dart'
     show MainNavigation, navBarClearance, pushFullScreen;
 import 'package:aniways/providers/anime_lists.dart';
 import 'package:aniways/providers/home_provider.dart';
+import 'package:aniways/screens/downloads/downloads_screen.dart';
 import 'package:aniways/screens/home/browse_shortcuts.dart';
 import 'package:aniways/screens/home/continue_watching_section.dart';
 import 'package:aniways/screens/home/featured_carousel.dart';
@@ -100,6 +103,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  bool get _allOnlineErrored =>
+      _home.stateOf(HomeProvider.carouselType).items.isEmpty &&
+      _home.stateOf(HomeProvider.carouselType).hasError &&
+      HomeProvider.rowTypes.every(
+        (t) => _home.stateOf(t).items.isEmpty && _home.stateOf(t).hasError,
+      ) &&
+      _home.topRated.items.isEmpty &&
+      _home.topRated.hasError;
+
+  Listenable get _allOnlineListenable => Listenable.merge([
+        _home.listenableOf(HomeProvider.carouselType),
+        for (final t in HomeProvider.rowTypes) _home.listenableOf(t),
+        _home.topRated,
+      ]);
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -130,7 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
     };
 
     return Scaffold(
-      body: RefreshIndicator(
+      body: AniwaysRefreshIndicator(
         onRefresh: () async {
           await Future.wait([
             _home.refresh(),
@@ -145,14 +163,19 @@ class _HomeScreenState extends State<HomeScreen> {
             slivers: [
               // ── Carousel (full-bleed, starts under the status bar) ─────
               SliverToBoxAdapter(
-                child: ValueListenableBuilder<HomeSectionState>(
-                  valueListenable: _home.listenableOf(
-                    HomeProvider.carouselType,
-                  ),
-                  builder: (context, state, _) => FeaturedCarousel(
-                    state: state,
-                    onRetry: () => _home.retry(HomeProvider.carouselType),
-                  ),
+                child: ListenableBuilder(
+                  listenable: _allOnlineListenable,
+                  builder: (context, _) {
+                    if (_allOnlineErrored) {
+                      return SizedBox(
+                        height: MediaQuery.paddingOf(context).top + 16,
+                      );
+                    }
+                    return FeaturedCarousel(
+                      state: _home.stateOf(HomeProvider.carouselType),
+                      onRetry: () => _home.retry(HomeProvider.carouselType),
+                    );
+                  },
                 ),
               ),
 
@@ -178,6 +201,56 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: ContinueWatchingSection(),
                     ),
 
+                    // ── Online Sections (or single unified offline card) ─
+                    SliverToBoxAdapter(
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([
+                          NetworkUtils().isOnlineNotifier,
+                          _allOnlineListenable,
+                        ]),
+                        builder: (context, _) {
+                          if (!_allOnlineErrored) {
+                            return const SizedBox.shrink();
+                          }
+
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(inset, 8, inset, 16),
+                            child: Column(
+                              children: [
+                                ErrorCard(
+                                  message:
+                                      "You're offline. Connect to load anime.",
+                                  onRetry: () => _home.refresh(),
+                                ),
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => pushFullScreen(
+                                      context,
+                                      const DownloadsScreen(),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.download_done_rounded,
+                                    ),
+                                    label: const Text('Open Downloads'),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+
                     // ── Personalized Recommendations ──
                     SliverToBoxAdapter(
                       child: RecommendedSection(key: _recommendedKey),
@@ -186,36 +259,63 @@ class _HomeScreenState extends State<HomeScreen> {
                     // ── Horizontal rows ─────────────────────────────────
                     for (final type in HomeProvider.rowTypes)
                       SliverToBoxAdapter(
-                        child: ValueListenableBuilder<HomeSectionState>(
-                          valueListenable: _home.listenableOf(type),
-                          builder: (context, state, _) => HomeSection(
-                            type: type,
-                            state: state,
-                            color: rowColors[type]!,
-                            onRetry: () => _home.retry(type),
-                            onViewAll: (index) => MainNavigation.switchToSearch(
-                              context,
-                              filter: _filterFor(type),
-                              targetIndex: index,
-                            ),
-                          ),
+                        child: ListenableBuilder(
+                          listenable: _allOnlineListenable,
+                          builder: (context, _) {
+                            if (_allOnlineErrored) {
+                              return const SizedBox.shrink();
+                            }
+                            return HomeSection(
+                              type: type,
+                              state: _home.stateOf(type),
+                              color: rowColors[type]!,
+                              onRetry: () => _home.retry(type),
+                              onViewAll: (index) => MainNavigation.switchToSearch(
+                                context,
+                                filter: _filterFor(type),
+                                targetIndex: index,
+                              ),
+                            );
+                          },
                         ),
                       ),
 
                     // ── Top rated (vertical, infinite) ──────────────────
                     SliverToBoxAdapter(
-                      child: SectionHeader(
-                        title: AnimeListType.topRated.title,
-                        icon: AnimeListType.topRated.icon,
-                        color: cs.secondary,
+                      child: ListenableBuilder(
+                        listenable: _allOnlineListenable,
+                        builder: (context, _) {
+                          if (_allOnlineErrored) return const SizedBox.shrink();
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SectionHeader(
+                                title: AnimeListType.topRated.title,
+                                icon: AnimeListType.topRated.icon,
+                                color: cs.secondary,
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                          );
+                        },
                       ),
                     ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 14)),
 
                     ListenableBuilder(
-                      listenable: _home.topRated,
-                      builder: (context, _) =>
-                          _topRatedSliver(_home.topRated, inset, columns, tileGrid),
+                      listenable: _allOnlineListenable,
+                      builder: (context, _) {
+                        if (_allOnlineErrored) {
+                          return const SliverToBoxAdapter(
+                            child: SizedBox.shrink(),
+                          );
+                        }
+                        return _topRatedSliver(
+                          _home.topRated,
+                          inset,
+                          columns,
+                          tileGrid,
+                        );
+                      },
                     ),
 
                     SliverToBoxAdapter(

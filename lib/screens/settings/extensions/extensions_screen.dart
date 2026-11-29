@@ -80,46 +80,39 @@ class _ExtensionsScreenState extends State<ExtensionsScreen>
                     ),
                   ],
                   bottom: PreferredSize(
-                    preferredSize: const Size.fromHeight(56),
+                    preferredSize: const Size.fromHeight(44),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      child: Container(
-                        height: 42,
-                        padding: const EdgeInsets.all(3.5),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(22),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 2),
+                      child: TabBar(
+                        controller: _tabController,
+                        indicatorSize: TabBarIndicatorSize.tab,
+                        dividerColor: cs.outlineVariant.withValues(alpha: 0.22),
+                        dividerHeight: 1,
+                        indicator: UnderlineTabIndicator(
+                          borderSide: BorderSide(color: cs.primary, width: 3),
+                          borderRadius: BorderRadius.circular(2),
+                          insets: const EdgeInsets.symmetric(horizontal: 20),
                         ),
-                        child: TabBar(
-                          controller: _tabController,
-                          indicatorSize: TabBarIndicatorSize.tab,
-                          dividerColor: Colors.transparent,
-                          indicator: BoxDecoration(
-                            color: cs.primary,
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: [
-                              BoxShadow(
-                                color: cs.primary.withValues(alpha: 0.3),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          labelColor: cs.onPrimary,
-                          unselectedLabelColor: cs.onSurfaceVariant,
-                          labelStyle: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                          ),
-                          unselectedLabelStyle: const TextStyle(
-                            fontWeight: FontWeight.w500,
-                            fontSize: 13,
-                          ),
-                          tabs: [
-                            Tab(text: 'Installed ($installedCount)'),
-                            const Tab(text: 'Browse'),
-                          ],
+                        splashFactory: InkRipple.splashFactory,
+                        overlayColor: WidgetStatePropertyAll(
+                          cs.primary.withValues(alpha: 0.08),
                         ),
+                        labelColor: cs.onSurface,
+                        unselectedLabelColor: cs.onSurfaceVariant,
+                        labelStyle: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          letterSpacing: -0.1,
+                        ),
+                        unselectedLabelStyle: const TextStyle(
+                          fontWeight: FontWeight.w500,
+                          fontSize: 13.5,
+                          letterSpacing: -0.1,
+                        ),
+                        tabs: [
+                          Tab(height: 40, text: 'Installed ($installedCount)'),
+                          const Tab(height: 40, text: 'Browse'),
+                        ],
                       ),
                     ),
                   ),

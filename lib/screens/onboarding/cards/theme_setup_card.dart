@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:dynamic_color/dynamic_color.dart';
+import 'package:aniways/core/theme/app_dynamic_color_builder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
@@ -286,27 +286,42 @@ class _ThemeModeSelector extends StatelessWidget {
     (mode: AppThemeMode.dark, label: 'Dark'),
   ];
 
+  static final Map<String, ({ColorScheme light, ColorScheme dark})>
+  _schemeCache = {};
+
+  static ({ColorScheme light, ColorScheme dark}) _resolveSchemes(
+    Color seedColor,
+    bool pureBlack,
+  ) {
+    final key = '${seedColor.toARGB32()}_$pureBlack';
+    return _schemeCache.putIfAbsent(key, () {
+      final light = ColorScheme.fromSeed(
+        seedColor: seedColor,
+        brightness: Brightness.light,
+      );
+      var dark = ColorScheme.fromSeed(
+        seedColor: seedColor,
+        brightness: Brightness.dark,
+      );
+      if (pureBlack) {
+        dark = dark.copyWith(
+          surface: const Color(0xFF000000),
+          surfaceContainerLowest: const Color(0xFF000000),
+          surfaceContainerLow: const Color(0xFF0A0A0A),
+          surfaceContainer: const Color(0xFF121212),
+          surfaceContainerHigh: const Color(0xFF1A1A1A),
+        );
+      }
+      return (light: light, dark: dark);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-
-    final light = ColorScheme.fromSeed(
-      seedColor: cs.primary,
-      brightness: Brightness.light,
-    );
-    var dark = ColorScheme.fromSeed(
-      seedColor: cs.primary,
-      brightness: Brightness.dark,
-    );
-    if (pureBlack) {
-      dark = dark.copyWith(
-        surface: const Color(0xFF000000),
-        surfaceContainerLowest: const Color(0xFF000000),
-        surfaceContainerLow: const Color(0xFF0A0A0A),
-        surfaceContainer: const Color(0xFF121212),
-        surfaceContainerHigh: const Color(0xFF1A1A1A),
-      );
-    }
+    final schemes = _resolveSchemes(cs.primary, pureBlack);
+    final light = schemes.light;
+    final dark = schemes.dark;
 
     Widget previewFor(AppThemeMode mode) {
       if (mode == AppThemeMode.light) return _MiniScreen(scheme: light);
@@ -505,7 +520,7 @@ class _PaletteCarouselState extends State<_PaletteCarousel> {
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
 
-    return DynamicColorBuilder(
+    return AppDynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
         final dynamicScheme = brightness == Brightness.dark
             ? darkDynamic

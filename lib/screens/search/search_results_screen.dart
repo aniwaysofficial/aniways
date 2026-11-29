@@ -7,6 +7,7 @@ import 'package:aniways/core/scroll/app_scroll.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
+import 'package:aniways/core/widgets/aniways_refresh_indicator.dart';
 import 'package:aniways/providers/anime_lists.dart';
 import 'package:aniways/screens/search/search_components.dart';
 import 'package:aniways/screens/search/search_filter.dart';
@@ -377,7 +378,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         behavior: HitTestBehavior.translucent,
-        child: RefreshIndicator(
+        child: AniwaysRefreshIndicator(
           onRefresh: () async => _paged?.refresh(),
           notificationPredicate: (n) => !showRecentOnly && n.depth == 0,
           child: NotificationListener<ScrollNotification>(

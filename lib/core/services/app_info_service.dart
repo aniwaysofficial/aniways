@@ -26,4 +26,8 @@ class AppInfoService {
   /// The build number / version code (e.g. "1").
   String get buildNumber =>
       _info?.buildNumber.isNotEmpty == true ? _info!.buildNumber : '1';
+
+  /// Semantic version with build number (e.g. "1.1.0-beta+2").
+  String get fullVersion =>
+      version.contains('+') ? version : '$version+$buildNumber';
 }
