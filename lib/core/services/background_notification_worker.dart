@@ -22,13 +22,12 @@ void callbackDispatcher() {
     try {
       WidgetsFlutterBinding.ensureInitialized();
       await SharedPreferencesService().init();
-      await NotificationService.instance.init();
-      await extensionManager.initialize();
 
       if (!SharedPreferencesService().notificationEnabled) {
         return true;
       }
 
+      await NotificationService.instance.init();
       await checkAndNotifyEpisodes();
       await checkAndNotifyAppUpdate();
       return true;
@@ -49,6 +48,7 @@ Future<void> checkAndNotifyEpisodes({bool forceCheck = false}) async {
   final checker = EpisodeAvailabilityChecker.instance;
   final notifier = NotificationService.instance;
   final repo = SubscriptionRepository.instance;
+  var extensionsInitialized = false;
 
   for (final sub in subs) {
     if (sub.lastNotifiedEpisode >= sub.nextEpisodeNumber) {
@@ -59,10 +59,16 @@ Future<void> checkAndNotifyEpisodes({bool forceCheck = false}) async {
     final expirationTime = sub.nextAiringAt.add(const Duration(hours: 12));
 
     final isUpcoming = now.isBefore(sub.nextAiringAt);
-    final isEligible = !isUpcoming && (forceCheck || now.isAfter(earliestCheckTime));
+    final isEligible =
+        !isUpcoming && (forceCheck || now.isAfter(earliestCheckTime));
 
     if (!isEligible) {
       continue;
+    }
+
+    if (!extensionsInitialized) {
+      await extensionManager.initialize();
+      extensionsInitialized = true;
     }
 
     final isPastExpiration = now.isAfter(expirationTime);
@@ -126,11 +132,7 @@ Future<void> checkAndNotifyEpisodes({bool forceCheck = false}) async {
             final nextAirDate = DateTime.fromMillisecondsSinceEpoch(
               next.airingAt * 1000,
             );
-            await repo.updateNextAiring(
-              sub.animeId,
-              next.episode,
-              nextAirDate,
-            );
+            await repo.updateNextAiring(sub.animeId, next.episode, nextAirDate);
             final updatedSub = sub.copyWith(
               nextEpisodeNumber: next.episode,
               nextAiringAt: nextAirDate,
@@ -192,7 +194,10 @@ class BackgroundNotificationWorker {
   }
 
   /// Schedules targeted background verification for a single subscribed anime.
-  static Future<void> scheduleForSubscription(EpisodeSubscription sub) async {
+  static Future<void> scheduleForSubscription(
+    EpisodeSubscription sub, {
+    bool checkIfDue = true,
+  }) async {
     if (!SharedPreferencesService().notificationEnabled || !sub.isSubscribed) {
       return;
     }
@@ -218,7 +223,7 @@ class BackgroundNotificationWorker {
       } catch (e) {
         log.w('Could not schedule targeted WorkManager task: $e');
       }
-    } else {
+    } else if (checkIfDue) {
       // Broadcast time already passed: verify immediately
       await checkAndNotifyEpisodes();
     }
@@ -246,10 +251,20 @@ class BackgroundNotificationWorker {
     try {
       final subs = await SubscriptionRepository.instance
           .getActiveSubscriptions();
+      final now = DateTime.now();
+      var hasOverdue = false;
       for (final sub in subs) {
         if (sub.lastNotifiedEpisode < sub.nextEpisodeNumber) {
-          await scheduleForSubscription(sub);
+          final targetTime = sub.nextAiringAt.add(const Duration(minutes: 40));
+          if (targetTime.isAfter(now)) {
+            await scheduleForSubscription(sub, checkIfDue: false);
+          } else {
+            hasOverdue = true;
+          }
         }
+      }
+      if (hasOverdue) {
+        await checkAndNotifyEpisodes();
       }
     } catch (e) {
       log.w('Error rescheduling subscriptions: $e');
@@ -263,9 +278,10 @@ class BackgroundNotificationWorker {
 
 /// Checks for app updates in the background and notifies if a new release is available.
 Future<void> checkAndNotifyAppUpdate() async {
-  if (kDebugMode) return;
+  if (kDebugMode || kProfileMode) return;
   try {
     final updateService = UpdateService.instance;
+    if (!await updateService.shouldAutoCheck()) return;
     final result = await updateService.checkForUpdate();
     if (result.hasUpdate && result.release != null) {
       final release = result.release!;

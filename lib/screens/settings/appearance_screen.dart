@@ -4,11 +4,15 @@ import 'package:aniways/core/theme/app_dynamic_color_builder.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/theme/app_theme.dart';
 import 'package:aniways/core/theme/category_colors.dart';
 import 'package:aniways/core/theme/theme_presets.dart';
+import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/one_ui_scroll_view.dart';
+import 'package:aniways/models/anime_media.dart';
+import 'package:aniways/providers/home_provider.dart';
 import 'package:aniways/providers/theme_provider.dart';
 import 'package:aniways/core/theme/custom_color_sheet.dart';
 import 'package:aniways/screens/settings/settings_components.dart';
@@ -202,6 +206,138 @@ class AppearanceScreen extends StatelessWidget {
             contrastColor: cat.downloads,
             styleColor: cat.backup,
           ),
+          const SizedBox(height: 24),
+
+          // ── Cards & grid ───────────────────────────────────────────
+          const SettingsSectionHeader('Cards & grid'),
+          ValueListenableBuilder<AnimeGridConfig>(
+            valueListenable: SharedPreferencesService().gridLayoutNotifier,
+            builder: (context, gridConfig, _) {
+              final prefs = SharedPreferencesService();
+              final inset = pageInset(context);
+              final comfortableCols = animeGridMetrics(
+                context,
+                inset,
+                config: const AnimeGridConfig(
+                  density: AnimeGridDensity.comfortable,
+                ),
+              ).columns;
+              final compactCols = animeGridMetrics(
+                context,
+                inset,
+                config: const AnimeGridConfig(
+                  density: AnimeGridDensity.compact,
+                ),
+              ).columns;
+
+              return Padding(
+                padding: kSettingsHorizontalPadding,
+                child: Column(
+                  children: [
+                    _GridLayoutPreview(config: gridConfig),
+                    const SizedBox(height: 12),
+                    SettingsSelectorTile<AnimeGridDensity>(
+                      icon: Icons.grid_view_rounded,
+                      color: cat.appearance,
+                      title: 'Grid density',
+                      subtitle:
+                          gridConfig.cardStyle == AnimeGridCardStyle.overlay
+                          ? 'Comfortable · Overlay uses $comfortableCols columns'
+                          : switch (gridConfig.density) {
+                              AnimeGridDensity.comfortable =>
+                                'Comfortable · $comfortableCols columns',
+                              AnimeGridDensity.compact =>
+                                'Compact · $compactCols columns',
+                            },
+                      currentValue:
+                          gridConfig.cardStyle == AnimeGridCardStyle.overlay
+                          ? AnimeGridDensity.comfortable
+                          : gridConfig.density,
+                      isFirst: true,
+                      isLast: false,
+                      options: [
+                        SettingsOption(
+                          AnimeGridDensity.comfortable,
+                          'Comfortable',
+                          'Larger posters, $comfortableCols columns on this screen',
+                        ),
+                        SettingsOption(
+                          AnimeGridDensity.compact,
+                          'Compact',
+                          'More titles per row, $compactCols columns on this screen',
+                        ),
+                      ],
+                      onSelected:
+                          gridConfig.cardStyle == AnimeGridCardStyle.overlay
+                          ? null
+                          : prefs.setGridDensity,
+                    ),
+                    const SizedBox(height: 2),
+                    SettingsSelectorTile<AnimeGridCardStyle>(
+                      icon: Icons.style_rounded,
+                      color: cat.downloads,
+                      title: 'Card style',
+                      subtitle: switch (gridConfig.cardStyle) {
+                        AnimeGridCardStyle.classic =>
+                          'Classic · Poster with details below',
+                        AnimeGridCardStyle.overlay =>
+                          'Overlay · Details inside poster',
+                      },
+                      currentValue: gridConfig.cardStyle,
+                      isFirst: false,
+                      isLast: false,
+                      options: const [
+                        SettingsOption(
+                          AnimeGridCardStyle.classic,
+                          'Classic',
+                          'Poster with title and subtitle underneath',
+                        ),
+                        SettingsOption(
+                          AnimeGridCardStyle.overlay,
+                          'Overlay',
+                          'Title and subtitle overlaid on a bottom scrim',
+                        ),
+                      ],
+                      onSelected: prefs.setGridCardStyle,
+                    ),
+                    const SizedBox(height: 2),
+                    SettingsSwitchTile(
+                      icon: Icons.star_rounded,
+                      color: cat.accounts,
+                      title: 'Show score badge',
+                      subtitle: 'Display rating badge on poster cards',
+                      value: gridConfig.showScoreBadge,
+                      isFirst: false,
+                      isLast: false,
+                      onChanged: prefs.setShowGridScoreBadge,
+                    ),
+                    const SizedBox(height: 2),
+                    SettingsSwitchTile(
+                      icon: Icons.title_rounded,
+                      color: cat.downloads,
+                      title: 'Show title',
+                      subtitle: 'Display anime title below posters',
+                      value: gridConfig.showTitle,
+                      isFirst: false,
+                      isLast: false,
+                      onChanged: prefs.setShowGridTitle,
+                    ),
+                    const SizedBox(height: 2),
+                    SettingsSwitchTile(
+                      icon: Icons.subtitles_outlined,
+                      color: cat.backup,
+                      title: 'Show subtitle',
+                      subtitle: 'Display year and format below titles',
+                      value: gridConfig.showSubtitle,
+                      isFirst: false,
+                      isLast: true,
+                      onChanged: prefs.setShowGridSubtitle,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -211,6 +347,156 @@ class AppearanceScreen extends StatelessWidget {
 // ═════════════════════════════════════════════════════════════════════════
 // Building blocks
 // ═════════════════════════════════════════════════════════════════════════
+
+/// Compact live preview of the selected grid density, card style, and card
+/// metadata toggles using random cached anime from [HomeProvider] (with sample
+/// fallback), adapting to phone, tablet, and desktop widths.
+class _GridLayoutPreview extends StatefulWidget {
+  const _GridLayoutPreview({required this.config});
+
+  final AnimeGridConfig config;
+
+  @override
+  State<_GridLayoutPreview> createState() => _GridLayoutPreviewState();
+}
+
+class _GridLayoutPreviewState extends State<_GridLayoutPreview> {
+  static const _fallbackItems = [
+    AnimeMedia(
+      id: -1,
+      romajiTitle: 'Sousou no Frieren',
+      englishTitle: "Frieren: Beyond Journey's End",
+      format: 'TV',
+      status: 'FINISHED',
+      episodes: 28,
+      averageScore: 91,
+      coverColor: 0xFF7FA6C9,
+    ),
+    AnimeMedia(
+      id: -2,
+      romajiTitle: 'ONE PIECE',
+      englishTitle: 'One Piece',
+      format: 'TV',
+      status: 'RELEASING',
+      averageScore: 87,
+      coverColor: 0xFFD98A4E,
+    ),
+    AnimeMedia(
+      id: -3,
+      romajiTitle: 'Dandadan',
+      englishTitle: 'DAN DA DAN',
+      format: 'TV',
+      status: 'FINISHED',
+      episodes: 12,
+      averageScore: 85,
+      coverColor: 0xFFD9534F,
+    ),
+    AnimeMedia(
+      id: -4,
+      romajiTitle: 'Ore dake Level Up na Ken',
+      englishTitle: 'Solo Leveling',
+      format: 'TV',
+      status: 'FINISHED',
+      episodes: 12,
+      averageScore: 83,
+      coverColor: 0xFF5B6EE1,
+    ),
+    AnimeMedia(
+      id: -5,
+      romajiTitle: 'Vinland Saga',
+      englishTitle: 'Vinland Saga',
+      format: 'TV',
+      status: 'FINISHED',
+      episodes: 24,
+      averageScore: 88,
+      coverColor: 0xFF6C8E68,
+    ),
+    AnimeMedia(
+      id: -6,
+      romajiTitle: 'Haikyuu!!',
+      englishTitle: 'Haikyu!!',
+      format: 'TV',
+      status: 'FINISHED',
+      episodes: 25,
+      averageScore: 86,
+      coverColor: 0xFFE67E22,
+    ),
+  ];
+
+  List<AnimeMedia>? _previewItems;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_previewItems != null) return;
+
+    final home = context.read<HomeProvider?>();
+    final pool = <int, AnimeMedia>{};
+    if (home != null) {
+      for (final type in [
+        HomeProvider.carouselType,
+        ...HomeProvider.rowTypes,
+      ]) {
+        for (final item in home.stateOf(type).items) {
+          if (!item.isAdult) pool[item.id] = item;
+        }
+      }
+      for (final item in home.topRated.items) {
+        if (!item.isAdult) pool[item.id] = item;
+      }
+    }
+
+    if (pool.isNotEmpty) {
+      final list = pool.values.toList()..shuffle(math.Random());
+      _previewItems = list;
+    } else {
+      _previewItems = _fallbackItems;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final config = widget.config;
+    final isCompactDensity = config.density == AnimeGridDensity.compact;
+    final metrics = animeGridMetrics(
+      context,
+      pageInset(context),
+      config: config,
+    );
+    final columns = metrics.columns;
+    final items = _previewItems ?? _fallbackItems;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < columns; i++) ...[
+            if (i > 0) SizedBox(width: metrics.crossSpacing),
+            Expanded(
+              child: AnimeCard(
+                anime: items[i % items.length],
+                heroPrefix: 'appearance-preview-$i',
+                showScoreBadge: config.showScoreBadge,
+                showTitle: config.showTitle,
+                showSubtitle: config.showSubtitle,
+                cardStyle: config.effectiveCardStyle,
+                compact: isCompactDensity,
+                onTap: () {},
+                onLongPress: () {},
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 /// Caps the width of a group of preview thumbnails, keeping it on the left.
 class _PreviewsWidth extends StatelessWidget {

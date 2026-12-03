@@ -16,7 +16,6 @@ import 'package:aniways/screens/search/search_filter_sheet.dart';
 const double _kBarHeight = 52;
 const double _kBarVPad = 8;
 const double _kChipsExtent = 48;
-const double _crossSpacing = 14.0;
 const String kSearchBarHeroTag = 'discover_search_bar_hero';
 
 /// Dedicated Active Search & Results screen.
@@ -252,20 +251,9 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
     if (clampedTarget <= 0) return;
 
     final inset = pageInset(context);
-    final gridWidth = context.contentWidth - inset * 2;
-    final columns = context.layoutSize.isCompact
-        ? 2
-        : gridColumns(
-            gridWidth,
-            minTileWidth: 170,
-            maxColumns: 7,
-            spacing: _crossSpacing,
-          );
-    final cardWidth = (gridWidth - _crossSpacing * (columns - 1)) / columns;
-    final cellHeight = cardWidth / kPosterAspect + animeCardTextHeight(context);
-    const mainSpacing = 20.0;
-    final rowStride = cellHeight + mainSpacing;
-    final targetRow = clampedTarget ~/ columns;
+    final metrics = animeGridMetrics(context, inset);
+    final rowStride = metrics.cellHeight + metrics.mainSpacing;
+    final targetRow = clampedTarget ~/ metrics.columns;
 
     final targetOffset = targetRow * rowStride;
     if (targetOffset <= 0) return;
@@ -507,28 +495,18 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
-    final gridWidth = context.contentWidth - inset * 2;
-    final columns = context.layoutSize.isCompact
-        ? 2
-        : gridColumns(
-            gridWidth,
-            minTileWidth: 170,
-            maxColumns: 7,
-            spacing: _crossSpacing,
-          );
-    final cardWidth = (gridWidth - _crossSpacing * (columns - 1)) / columns;
-    final cellHeight = cardWidth / kPosterAspect + animeCardTextHeight(context);
-
-    final gridDelegate = SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: columns,
-      mainAxisExtent: cellHeight,
-      crossAxisSpacing: _crossSpacing,
-      mainAxisSpacing: 20,
-    );
-
     return ListenableBuilder(
-      listenable: paged,
+      listenable: Listenable.merge([
+        paged,
+        SharedPreferencesService().gridLayoutNotifier,
+      ]),
       builder: (context, _) {
+        final gridConfig = SharedPreferencesService().gridLayoutNotifier.value;
+        final gridDelegate = buildAnimeGridDelegate(
+          context,
+          inset,
+          config: gridConfig,
+        );
         final items = paged.items;
         final isInitial = paged.isInitialLoading;
         final hasError = paged.hasError;
@@ -539,7 +517,12 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
             sliver: SliverGrid.builder(
               gridDelegate: gridDelegate,
               itemCount: 12,
-              itemBuilder: (_, _) => const AnimeCardSkeleton(),
+              itemBuilder: (_, _) => AnimeCardSkeleton(
+                showTitle: gridConfig.showTitle,
+                showSubtitle: gridConfig.showSubtitle,
+                cardStyle: gridConfig.effectiveCardStyle,
+                compact: gridConfig.density == AnimeGridDensity.compact,
+              ),
             ),
           );
         }
@@ -616,6 +599,11 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                   child: AnimeCard(
                     anime: items[i],
                     heroPrefix: 'search-results',
+                    showScoreBadge: gridConfig.showScoreBadge,
+                    showTitle: gridConfig.showTitle,
+                    showSubtitle: gridConfig.showSubtitle,
+                    cardStyle: gridConfig.effectiveCardStyle,
+                    compact: gridConfig.density == AnimeGridDensity.compact,
                   ),
                 ),
               ),

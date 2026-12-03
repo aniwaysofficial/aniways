@@ -79,8 +79,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
     final confirmed = await showOneUiConfirmSheet(
       context: context,
       title: 'Clear Watch History?',
-      message:
-          'This will clear episode playback progress and remove all items from Continue Watching. Your library collections and watch time stats will remain safe.',
+      message: 'This will clear episode playback progress and remove all items from Continue Watching. Your library collections and watch time stats will remain safe.',
       confirmLabel: 'Clear History',
       destructive: true,
     );
@@ -101,8 +100,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
     final confirmed = await showOneUiConfirmSheet(
       context: context,
       title: 'Reset Settings to Default?',
-      message:
-          'This will revert appearance, player, playback, content, and notification preferences back to their factory defaults. Your anime library, watch history, backups, and downloads will remain safe.',
+      message: 'This will revert appearance, player, playback, content, and notification preferences back to their factory defaults. Your anime library, watch history, backups, and downloads will remain safe.',
       confirmLabel: 'Reset Settings',
       destructive: true,
     );
@@ -294,8 +292,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                       icon: Icons.restart_alt_rounded,
                       color: Theme.of(context).colorScheme.error,
                       title: 'Reset Settings to Default',
-                      subtitle:
-                          'Revert appearance, playback, content & notification settings',
+                      subtitle: 'Revert appearance, playback, content & notification settings',
                       isFirst: false,
                       isLast: true,
                       onTap: _confirmResetSettings,
@@ -310,4 +307,3 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
     );
   }
 }
-

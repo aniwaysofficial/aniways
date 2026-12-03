@@ -394,43 +394,68 @@ class RecommendedSectionState extends State<RecommendedSection> {
             color: cs.primary,
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: cardWidth / kPosterAspect + animeCardTextHeight(context),
-            child: _isLoading && _items.isEmpty
-                ? ListView.separated(
-                    padding: EdgeInsets.symmetric(horizontal: inset),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: 6,
-                    separatorBuilder: (_, _) => const SizedBox(width: 12),
-                    itemBuilder: (_, _) => AnimeCardSkeleton(width: cardWidth),
-                  )
-                : _hasError && _items.isEmpty
-                ? Padding(
-                    padding: EdgeInsets.symmetric(horizontal: inset),
-                    child: Center(
-                      child: ErrorCard(
-                        message: "Couldn't load recommendations.",
-                        onRetry: () {
-                          setState(() => _isLoading = true);
-                          _loadRecommendations();
+          ValueListenableBuilder<AnimeGridConfig>(
+            valueListenable: SharedPreferencesService().gridLayoutNotifier,
+            builder: (context, gridConfig, _) {
+              final cardStyle = gridConfig.effectiveCardStyle;
+              final rowHeight =
+                  cardWidth / kPosterAspect +
+                  animeCardTextHeight(
+                    context,
+                    showTitle: gridConfig.showTitle,
+                    showSubtitle: gridConfig.showSubtitle,
+                    cardStyle: cardStyle,
+                  );
+
+              return SizedBox(
+                height: rowHeight,
+                child: _isLoading && _items.isEmpty
+                    ? ListView.separated(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: 6,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (_, _) => AnimeCardSkeleton(
+                          width: cardWidth,
+                          showTitle: gridConfig.showTitle,
+                          showSubtitle: gridConfig.showSubtitle,
+                          cardStyle: cardStyle,
+                        ),
+                      )
+                    : _hasError && _items.isEmpty
+                    ? Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: Center(
+                          child: ErrorCard(
+                            message: "Couldn't load recommendations.",
+                            onRetry: () {
+                              setState(() => _isLoading = true);
+                              _loadRecommendations();
+                            },
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        scrollDirection: Axis.horizontal,
+                        clipBehavior: Clip.none,
+                        itemCount: _items.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (context, i) {
+                          final anime = _items[i];
+                          return AnimeCard(
+                            anime: anime,
+                            width: cardWidth,
+                            heroPrefix: 'recommended',
+                            showScoreBadge: gridConfig.showScoreBadge,
+                            showTitle: gridConfig.showTitle,
+                            showSubtitle: gridConfig.showSubtitle,
+                            cardStyle: cardStyle,
+                          );
                         },
                       ),
-                    ),
-                  )
-                : ListView.separated(
-                    padding: EdgeInsets.symmetric(horizontal: inset),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _items.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 12),
-                    itemBuilder: (context, i) {
-                      final anime = _items[i];
-                      return AnimeCard(
-                        anime: anime,
-                        width: cardWidth,
-                        heroPrefix: 'recommended',
-                      );
-                    },
-                  ),
+              );
+            },
           ),
         ],
       ),

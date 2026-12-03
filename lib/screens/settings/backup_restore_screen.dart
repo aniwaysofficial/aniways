@@ -277,6 +277,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
     var incLibrary = true;
     var incProgress = true;
     var incSettings = true;
+    var incExtensions = true;
     var isExporting = false;
 
     showOneUiBottomSheet<void>(
@@ -383,13 +384,28 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                           'Appearance theme, player gestures, audio defaults',
                       color: cat.appearance,
                       isFirst: false,
+                      isLast: false,
+                    ),
+                    const SizedBox(height: 2),
+                    _ModalCheckbox(
+                      value: incExtensions,
+                      onChanged: (v) =>
+                          setModalState(() => incExtensions = v ?? false),
+                      title: 'Extensions & Repos',
+                      subtitle:
+                          'Installed streaming extensions and repositories',
+                      color: cat.accounts,
+                      isFirst: false,
                       isLast: true,
                     ),
                     const SizedBox(height: 24),
                     FilledButton.icon(
                       onPressed:
                           isExporting ||
-                              (!incLibrary && !incProgress && !incSettings)
+                              (!incLibrary &&
+                                  !incProgress &&
+                                  !incSettings &&
+                                  !incExtensions)
                           ? null
                           : () async {
                               setModalState(() => isExporting = true);
@@ -404,6 +420,7 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
                                       includeLibrary: incLibrary,
                                       includeProgress: incProgress,
                                       includeSettings: incSettings,
+                                      includeExtensions: incExtensions,
                                     );
                                 await _loadBackupDirectoryAndList();
                                 if (context.mounted) {

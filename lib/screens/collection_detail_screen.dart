@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:aniways/core/database/app_database.dart';
 import 'package:aniways/core/database/repositories/collection_repository.dart';
 import 'package:aniways/core/responsive.dart';
+import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/aniways_loading_indicator.dart';
 import 'package:aniways/core/widgets/custom_collection_dialog.dart';
@@ -151,29 +152,6 @@ class CollectionDetailScreen extends StatelessWidget {
     );
   }
 
-  SliverGridDelegate _buildGridDelegate(BuildContext context, double inset) {
-    final gridWidth = context.contentWidth - inset * 2;
-    const crossSpacing = 12.0;
-    final columns = context.layoutSize.isCompact
-        ? 2
-        : gridColumns(
-            gridWidth,
-            minTileWidth: 170,
-            maxColumns: 7,
-            spacing: crossSpacing,
-          );
-    final cardWidth = (gridWidth - crossSpacing * (columns - 1)) / columns;
-    final childAspectRatio =
-        cardWidth / (cardWidth / kPosterAspect + animeCardTextHeight(context));
-
-    return SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: columns,
-      mainAxisSpacing: 18,
-      crossAxisSpacing: crossSpacing,
-      childAspectRatio: childAspectRatio,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -291,13 +269,30 @@ class CollectionDetailScreen extends StatelessWidget {
                     ),
                     SliverPadding(
                       padding: EdgeInsets.symmetric(horizontal: inset),
-                      sliver: SliverGrid.builder(
-                        gridDelegate: _buildGridDelegate(context, inset),
-                        itemCount: items.length,
-                        itemBuilder: (context, i) {
-                          return AnimeCard(
-                            anime: items[i],
-                            heroPrefix: 'collection-${col.id}',
+                      sliver: ValueListenableBuilder<AnimeGridConfig>(
+                        valueListenable:
+                            SharedPreferencesService().gridLayoutNotifier,
+                        builder: (context, gridConfig, _) {
+                          return SliverGrid.builder(
+                            gridDelegate: buildAnimeGridDelegate(
+                              context,
+                              inset,
+                              config: gridConfig,
+                            ),
+                            itemCount: items.length,
+                            itemBuilder: (context, i) {
+                              return AnimeCard(
+                                anime: items[i],
+                                heroPrefix: 'collection-${col.id}',
+                                showScoreBadge: gridConfig.showScoreBadge,
+                                showTitle: gridConfig.showTitle,
+                                showSubtitle: gridConfig.showSubtitle,
+                                cardStyle: gridConfig.effectiveCardStyle,
+                                compact:
+                                    gridConfig.density ==
+                                    AnimeGridDensity.compact,
+                              );
+                            },
                           );
                         },
                       ),

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aniways/core/theme/theme_presets.dart';
@@ -19,6 +21,75 @@ enum EpisodeViewMode {
   }
 }
 
+/// Grid density presets for anime poster grids (Library, Search, View All, Collections).
+enum AnimeGridDensity {
+  comfortable,
+  compact;
+
+  static AnimeGridDensity fromString(String? value) {
+    return AnimeGridDensity.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => AnimeGridDensity.comfortable,
+    );
+  }
+}
+
+/// Visual card style presets for anime poster grids.
+enum AnimeGridCardStyle {
+  classic,
+  overlay;
+
+  static AnimeGridCardStyle fromString(String? value) {
+    return AnimeGridCardStyle.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => AnimeGridCardStyle.classic,
+    );
+  }
+}
+
+/// Immutable snapshot of grid layout and card customization preferences.
+@immutable
+class AnimeGridConfig {
+  const AnimeGridConfig({
+    this.density = AnimeGridDensity.comfortable,
+    this.cardStyle = AnimeGridCardStyle.classic,
+    this.showScoreBadge = true,
+    this.showTitle = true,
+    this.showSubtitle = true,
+  });
+
+  final AnimeGridDensity density;
+  final AnimeGridCardStyle cardStyle;
+  final bool showScoreBadge;
+  final bool showTitle;
+  final bool showSubtitle;
+
+  /// Overlay style is only supported in [AnimeGridDensity.comfortable].
+  AnimeGridCardStyle get effectiveCardStyle =>
+      density == AnimeGridDensity.compact
+          ? AnimeGridCardStyle.classic
+          : cardStyle;
+
+  @override
+  bool operator ==(Object other) {
+    return other is AnimeGridConfig &&
+        other.density == density &&
+        other.cardStyle == cardStyle &&
+        other.showScoreBadge == showScoreBadge &&
+        other.showTitle == showTitle &&
+        other.showSubtitle == showSubtitle;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    density,
+    cardStyle,
+    showScoreBadge,
+    showTitle,
+    showSubtitle,
+  );
+}
+
 /// Singleton wrapper around [SharedPreferences] for type-safe access
 /// to all persisted user settings.
 ///
@@ -30,6 +101,20 @@ class SharedPreferencesService {
   factory SharedPreferencesService() => _instance;
 
   SharedPreferences? _prefs;
+
+  /// Reactive notifier for grid layout and card display settings.
+  final ValueNotifier<AnimeGridConfig> gridLayoutNotifier =
+      ValueNotifier<AnimeGridConfig>(const AnimeGridConfig());
+
+  void _syncGridLayoutNotifier() {
+    gridLayoutNotifier.value = AnimeGridConfig(
+      density: gridDensity,
+      cardStyle: gridCardStyle,
+      showScoreBadge: showGridScoreBadge,
+      showTitle: showGridTitle,
+      showSubtitle: showGridSubtitle,
+    );
+  }
 
   /// Initialise the underlying [SharedPreferences] instance.
   /// Call this once at app startup, before any reads.
@@ -44,6 +129,7 @@ class SharedPreferencesService {
         _prefs = await SharedPreferences.getInstance();
       } catch (_) {}
     }
+    _syncGridLayoutNotifier();
   }
 
   // ── Keys ────────────────────────────────────────────────────────────
@@ -56,6 +142,7 @@ class SharedPreferencesService {
   static const String _keyPaletteStyle = 'palette_style';
   static const String _keyContrastLevel = 'contrast_level';
   static const String _keyDefaultAudioTrack = 'default_audio_track';
+  static const String _keyPreferredDubLanguage = 'preferred_dub_language';
   static const String _keyStreamingQuality = 'streaming_quality';
   static const String _keySubtitleLanguage = 'subtitle_language';
   static const String _keySubtitleFontSize = 'subtitle_font_size';
@@ -66,6 +153,7 @@ class SharedPreferencesService {
   static const String _keyAutoNextDuration = 'auto_next_duration';
   static const String _keyAutoSkipIntro = 'auto_skip_intro';
   static const String _keyAutoSkipOutro = 'auto_skip_outro';
+  static const String _keyAutoSkipRecap = 'auto_skip_recap';
   static const String _keyDoubleTapSeekDuration = 'double_tap_seek_duration';
   static const String _keyEnableSwipeGestures = 'enable_swipe_gestures';
   static const String _keyEnableLongPressSpeedBoost = 'enable_long_press_speed_boost';
@@ -91,6 +179,11 @@ class SharedPreferencesService {
   static const String _keyNotificationMinimumProviders = 'notification_min_providers';
   static const String _keyNotificationPreferredAudio = 'notification_preferred_audio';
   static const String _keyNotificationAutoSubscribeWatching = 'notification_auto_subscribe_watching';
+  static const String _keyGridDensity = 'grid_density';
+  static const String _keyGridCardStyle = 'grid_card_style';
+  static const String _keyShowGridScoreBadge = 'show_grid_score_badge';
+  static const String _keyShowGridTitle = 'show_grid_title';
+  static const String _keyShowGridSubtitle = 'show_grid_subtitle';
 
   // ════════════════════════════════════════════════════════════════════
   // APP THEME
@@ -129,6 +222,68 @@ class SharedPreferencesService {
 
   Future<bool> setPureBlack(bool value) async {
     return await _prefs?.setBool(_keyPureBlack, value) ?? false;
+  }
+
+  // ════════════════════════════════════════════════════════════════════
+  // GRID LAYOUT & CARD CUSTOMIZATION
+  // ════════════════════════════════════════════════════════════════════
+
+  /// Grid density preset for anime grids. Default: [AnimeGridDensity.comfortable].
+  AnimeGridDensity get gridDensity =>
+      AnimeGridDensity.fromString(_prefs?.getString(_keyGridDensity));
+
+  Future<bool> setGridDensity(AnimeGridDensity density) async {
+    final ok = await _prefs?.setString(_keyGridDensity, density.name) ?? false;
+    _syncGridLayoutNotifier();
+    return ok;
+  }
+
+  /// Visual card style for anime grids. Default: [AnimeGridCardStyle.classic].
+  AnimeGridCardStyle get gridCardStyle =>
+      AnimeGridCardStyle.fromString(_prefs?.getString(_keyGridCardStyle));
+
+  Future<bool> setGridCardStyle(AnimeGridCardStyle style) async {
+    var ok = await _prefs?.setString(_keyGridCardStyle, style.name) ?? false;
+    if (style == AnimeGridCardStyle.overlay &&
+        gridDensity != AnimeGridDensity.comfortable) {
+      ok =
+          (await _prefs?.setString(
+                _keyGridDensity,
+                AnimeGridDensity.comfortable.name,
+              ) ??
+              false) &&
+          ok;
+    }
+    _syncGridLayoutNotifier();
+    return ok;
+  }
+
+  /// Whether to show the score badge on grid anime cards. Default: `true`.
+  bool get showGridScoreBadge =>
+      _prefs?.getBool(_keyShowGridScoreBadge) ?? true;
+
+  Future<bool> setShowGridScoreBadge(bool value) async {
+    final ok = await _prefs?.setBool(_keyShowGridScoreBadge, value) ?? false;
+    _syncGridLayoutNotifier();
+    return ok;
+  }
+
+  /// Whether to show the title below grid anime cards. Default: `true`.
+  bool get showGridTitle => _prefs?.getBool(_keyShowGridTitle) ?? true;
+
+  Future<bool> setShowGridTitle(bool value) async {
+    final ok = await _prefs?.setBool(_keyShowGridTitle, value) ?? false;
+    _syncGridLayoutNotifier();
+    return ok;
+  }
+
+  /// Whether to show the subtitle (year · format) below grid anime cards. Default: `true`.
+  bool get showGridSubtitle => _prefs?.getBool(_keyShowGridSubtitle) ?? true;
+
+  Future<bool> setShowGridSubtitle(bool value) async {
+    final ok = await _prefs?.setBool(_keyShowGridSubtitle, value) ?? false;
+    _syncGridLayoutNotifier();
+    return ok;
   }
 
   // ════════════════════════════════════════════════════════════════════
@@ -223,6 +378,87 @@ class SharedPreferencesService {
     return await _prefs?.setString(_keyDefaultAudioTrack, track) ?? false;
   }
 
+  /// Preferred embedded/dub language when multiple audio streams exist
+  /// (e.g. 'default', 'english', 'hindi', 'tamil', ...).
+  /// Default: 'default' (uses stream's default/first track).
+  String get preferredDubLanguage =>
+      _prefs?.getString(_keyPreferredDubLanguage) ?? 'default';
+
+  Future<bool> setPreferredDubLanguage(String language) async {
+    final normalized = language.trim().toLowerCase();
+    return await _prefs?.setString(
+          _keyPreferredDubLanguage,
+          normalized.isEmpty ? 'default' : normalized,
+        ) ??
+        false;
+  }
+
+  static const Map<String, List<String>> _dubLanguageAliases = {
+    'english': ['english', 'eng', 'en'],
+    'hindi': ['hindi', 'hin', 'hi'],
+    'tamil': ['tamil', 'tam', 'ta'],
+    'telugu': ['telugu', 'tel', 'te'],
+    'malayalam': ['malayalam', 'mal', 'ml'],
+    'kannada': ['kannada', 'kan', 'kn'],
+    'bengali': ['bengali', 'bangla', 'ben', 'bn'],
+    'spanish': ['spanish', 'espanol', 'spa', 'es'],
+    'french': ['french', 'francais', 'fra', 'fre', 'fr'],
+    'german': ['german', 'deutsch', 'deu', 'ger', 'de'],
+    'portuguese': ['portuguese', 'portugues', 'por', 'pt'],
+    'japanese': ['japanese', 'nihongo', 'jpn', 'ja', 'jp'],
+    'chinese': ['chinese', 'mandarin', 'cantonese', 'chi', 'zho', 'zh', 'cmn'],
+    'korean': ['korean', 'kor', 'ko'],
+  };
+
+  /// Maps AniList `countryOfOrigin` (e.g. `'JP'`, `'CN'`, `'KR'`) to the
+  /// corresponding original audio language key for SUB playback/downloads.
+  static String originalLanguageForCountry(String? countryOfOrigin) {
+    switch (countryOfOrigin?.trim().toUpperCase()) {
+      case 'CN':
+      case 'TW':
+      case 'HK':
+        return 'chinese';
+      case 'KR':
+        return 'korean';
+      case 'US':
+      case 'GB':
+      case 'CA':
+      case 'AU':
+        return 'english';
+      case 'JP':
+      default:
+        return 'japanese';
+    }
+  }
+
+  /// Returns whether an audio track with [label] / [language] matches [pref]
+  /// (either exact name/code or known ISO language alias).
+  static bool matchesAudioTrack(
+    String pref, {
+    String? label,
+    String? language,
+  }) {
+    final p = pref.trim().toLowerCase();
+    if (p.isEmpty || p == 'default') return false;
+    final lbl = label?.trim().toLowerCase() ?? '';
+    final lang = language?.trim().toLowerCase() ?? '';
+    if (lbl == p || lang == p) return true;
+
+    final aliases = _dubLanguageAliases[p];
+    if (aliases == null) return false;
+
+    for (final alias in aliases) {
+      if (lbl == alias || lang == alias) return true;
+      if (lang.startsWith('$alias-') || lang.startsWith('${alias}_')) {
+        return true;
+      }
+      if (alias.length >= 4 && (lbl.contains(alias) || lang.contains(alias))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // ════════════════════════════════════════════════════════════════════
   // STREAMING QUALITY
   // ════════════════════════════════════════════════════════════════════
@@ -310,6 +546,13 @@ class SharedPreferencesService {
 
   Future<bool> setAutoSkipOutro(bool value) async {
     return await _prefs?.setBool(_keyAutoSkipOutro, value) ?? false;
+  }
+
+  /// Whether to auto-skip recap sequences. Default: `false`.
+  bool get autoSkipRecap => _prefs?.getBool(_keyAutoSkipRecap) ?? false;
+
+  Future<bool> setAutoSkipRecap(bool value) async {
+    return await _prefs?.setBool(_keyAutoSkipRecap, value) ?? false;
   }
 
   // ════════════════════════════════════════════════════════════════════
@@ -589,6 +832,104 @@ class SharedPreferencesService {
 
   static const String _keyDownloadWifiOnly = 'download_wifi_only';
   static const String _keyDownloadQuality = 'download_quality';
+  static const String _keyAnimeStreamAudioPrefs = 'anime_stream_audio_prefs';
+  static const String _keyAnimeDownloadAudioPrefs = 'anime_download_audio_prefs';
+  Map<String, List<String>>? _downloadAudioPrefsCache;
+
+  /// Returns the saved embedded HLS stream audio track label/language for [animeId].
+  String? getPreferredStreamAudio(int animeId) {
+    final raw = _prefs?.getString(_keyAnimeStreamAudioPrefs);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw);
+      if (map is Map) {
+        final val = map[animeId.toString()]?.toString();
+        return (val != null && val.isNotEmpty) ? val : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Persists the selected embedded HLS stream audio track label/language for [animeId].
+  Future<void> setPreferredStreamAudio(int animeId, String track) async {
+    final map = <String, String>{};
+    final raw = _prefs?.getString(_keyAnimeStreamAudioPrefs);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            if (entry.value != null) {
+              map[entry.key.toString()] = entry.value.toString();
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    map[animeId.toString()] = track;
+    await _prefs?.setString(_keyAnimeStreamAudioPrefs, jsonEncode(map));
+  }
+
+  Map<String, List<String>> _readDownloadAudioPrefsMap() {
+    final cached = _downloadAudioPrefsCache;
+    if (cached != null) return cached;
+
+    final parsed = <String, List<String>>{};
+    final raw = _prefs?.getString(_keyAnimeDownloadAudioPrefs);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final val = entry.value;
+            if (val is List) {
+              final list = val
+                  .map((e) => e.toString().trim())
+                  .where((e) => e.isNotEmpty)
+                  .toList();
+              if (list.isNotEmpty) {
+                parsed[entry.key.toString()] = list;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    _downloadAudioPrefsCache = parsed;
+    return parsed;
+  }
+
+  /// Returns the remembered embedded audio track names to download for [animeId],
+  /// or `null` if the user hasn't saved a download audio preference for it yet.
+  List<String>? getPreferredDownloadStreamAudios(int animeId) {
+    final list = _readDownloadAudioPrefsMap()[animeId.toString()];
+    return (list == null || list.isEmpty) ? null : list;
+  }
+
+  /// Remembers (or clears when [tracks] is null/empty) the embedded audio
+  /// tracks to download for [animeId].
+  Future<bool> setPreferredDownloadStreamAudios(
+    int animeId,
+    List<String>? tracks,
+  ) async {
+    final map = Map<String, List<String>>.from(_readDownloadAudioPrefsMap());
+    final key = animeId.toString();
+    final cleaned = tracks
+        ?.map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (cleaned == null || cleaned.isEmpty) {
+      map.remove(key);
+    } else {
+      map[key] = cleaned;
+    }
+    _downloadAudioPrefsCache = map;
+    return await _prefs?.setString(
+          _keyAnimeDownloadAudioPrefs,
+          jsonEncode(map),
+        ) ??
+        false;
+  }
 
   bool get downloadWifiOnly =>
       _prefs?.getBool(_keyDownloadWifiOnly) ?? true;
@@ -633,7 +974,13 @@ class SharedPreferencesService {
       'custom_color': customColor.toARGB32(),
       'palette_style': paletteStyle?.name,
       'contrast_level': contrastLevel,
+      'grid_density': gridDensity.name,
+      'grid_card_style': gridCardStyle.name,
+      'show_grid_score_badge': showGridScoreBadge,
+      'show_grid_title': showGridTitle,
+      'show_grid_subtitle': showGridSubtitle,
       'default_audio_track': defaultAudioTrack,
+      'preferred_dub_language': preferredDubLanguage,
       'streaming_quality': streamingQuality,
       'subtitle_language': subtitleLanguage,
       'subtitle_font_size': subtitleFontSize,
@@ -644,6 +991,7 @@ class SharedPreferencesService {
       'auto_next_duration': autoNextDuration,
       'auto_skip_intro': autoSkipIntro,
       'auto_skip_outro': autoSkipOutro,
+      'auto_skip_recap': autoSkipRecap,
       'double_tap_seek_duration': doubleTapSeekDuration,
       'enable_swipe_gestures': enableSwipeGestures,
       'enable_long_press_speed_boost': enableLongPressSpeedBoost,
@@ -678,6 +1026,25 @@ class SharedPreferencesService {
     }
     if (data.containsKey('dynamic_theme')) {
       await setDynamicTheme(data['dynamic_theme'] == true);
+    }
+    if (data.containsKey('grid_density')) {
+      await setGridDensity(
+        AnimeGridDensity.fromString(data['grid_density']?.toString()),
+      );
+    }
+    if (data.containsKey('grid_card_style')) {
+      await setGridCardStyle(
+        AnimeGridCardStyle.fromString(data['grid_card_style']?.toString()),
+      );
+    }
+    if (data.containsKey('show_grid_score_badge')) {
+      await setShowGridScoreBadge(data['show_grid_score_badge'] == true);
+    }
+    if (data.containsKey('show_grid_title')) {
+      await setShowGridTitle(data['show_grid_title'] == true);
+    }
+    if (data.containsKey('show_grid_subtitle')) {
+      await setShowGridSubtitle(data['show_grid_subtitle'] == true);
     }
     if (data.containsKey('pure_black')) {
       await setPureBlack(data['pure_black'] == true);
@@ -721,6 +1088,11 @@ class SharedPreferencesService {
     if (data.containsKey('default_audio_track')) {
       await setDefaultAudioTrack(data['default_audio_track']?.toString() ?? 'sub');
     }
+    if (data.containsKey('preferred_dub_language')) {
+      await setPreferredDubLanguage(
+        data['preferred_dub_language']?.toString() ?? 'default',
+      );
+    }
     if (data.containsKey('streaming_quality')) {
       await setStreamingQuality(data['streaming_quality']?.toString() ?? 'auto');
     }
@@ -752,6 +1124,9 @@ class SharedPreferencesService {
     }
     if (data.containsKey('auto_skip_outro')) {
       await setAutoSkipOutro(data['auto_skip_outro'] == true);
+    }
+    if (data.containsKey('auto_skip_recap')) {
+      await setAutoSkipRecap(data['auto_skip_recap'] == true);
     }
     if (data.containsKey('double_tap_seek_duration')) {
       final seek = (data['double_tap_seek_duration'] as num?)?.toInt() ?? 10;
@@ -836,6 +1211,7 @@ class SharedPreferencesService {
     await _prefs?.remove(_keyPaletteStyle);
     await _prefs?.remove(_keyContrastLevel);
     await _prefs?.remove(_keyDefaultAudioTrack);
+    await _prefs?.remove(_keyPreferredDubLanguage);
     await _prefs?.remove(_keyStreamingQuality);
     await _prefs?.remove(_keySubtitleLanguage);
     await _prefs?.remove(_keySubtitleFontSize);
@@ -846,6 +1222,7 @@ class SharedPreferencesService {
     await _prefs?.remove(_keyAutoNextDuration);
     await _prefs?.remove(_keyAutoSkipIntro);
     await _prefs?.remove(_keyAutoSkipOutro);
+    await _prefs?.remove(_keyAutoSkipRecap);
     await _prefs?.remove(_keyDoubleTapSeekDuration);
     await _prefs?.remove(_keyEnableSwipeGestures);
     await _prefs?.remove(_keyEnableLongPressSpeedBoost);
@@ -855,6 +1232,12 @@ class SharedPreferencesService {
     await _prefs?.remove(_keyShowHomeRecommendations);
     await _prefs?.remove(_keyDismissedAnimePicksBanner);
     await _prefs?.remove(_keyEnableAdultContent);
+    await _prefs?.remove(_keyGridDensity);
+    await _prefs?.remove(_keyGridCardStyle);
+    await _prefs?.remove(_keyShowGridScoreBadge);
+    await _prefs?.remove(_keyShowGridTitle);
+    await _prefs?.remove(_keyShowGridSubtitle);
+    _syncGridLayoutNotifier();
     await _prefs?.remove(_keyBlurAdultCovers);
     await _prefs?.remove(_keyIncludeAdultInHome);
     await _prefs?.remove(_keyNotificationEnabled);

@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 
 import 'package:aniways/core/helpers.dart';
+import 'package:aniways/core/services/image_cache_service.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/models/anime_media.dart';
 import 'package:aniways/providers/watch_provider.dart';
 
 import 'widgets/locked_controls_overlay.dart';
+import 'widgets/player_end_overlay.dart';
 import 'widgets/player_gestures.dart';
 import 'widgets/player_timeline_seekbar.dart';
 import 'widgets/player_top_bar.dart';
@@ -33,12 +36,14 @@ class PlayerControls extends StatefulWidget {
     required this.accent,
     this.anime,
     this.onBack,
+    this.onOpenAnime,
   });
 
   final WatchProvider wp;
   final Color accent;
   final AnimeMedia? anime;
   final VoidCallback? onBack;
+  final ValueChanged<AnimeMedia>? onOpenAnime;
 
   @override
   State<PlayerControls> createState() => _PlayerControlsState();
@@ -805,126 +810,11 @@ class _PlayerControlsState extends State<PlayerControls>
               ),
             ],
 
-            // ── 4. Floating Skip Intro / Outro Pills ──
-            ValueListenableBuilder<bool>(
-              valueListenable: wp.showSkipIntroNotifier,
-              builder: (context, showIntro, _) {
-                if (!showIntro) return const SizedBox.shrink();
-                return Positioned(
-                  bottom: 74,
-                  right: 16,
-                  child: SkipButton(
-                    label: 'Skip Intro',
-                    accent: widget.accent,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      wp.skipIntro();
-                    },
-                  ),
-                );
-              },
-            ),
-
-            ValueListenableBuilder<bool>(
-              valueListenable: wp.showSkipOutroNotifier,
-              builder: (context, showOutro, _) {
-                if (!showOutro) return const SizedBox.shrink();
-                return Positioned(
-                  bottom: 74,
-                  right: 16,
-                  child: SkipButton(
-                    label: 'Skip Outro',
-                    accent: widget.accent,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      wp.skipOutro();
-                    },
-                  ),
-                );
-              },
-            ),
-
-            // ── 5. Auto-Next Episode Countdown Card ──
-            ValueListenableBuilder<int?>(
-              valueListenable: wp.autoNextCountdownNotifier,
-              builder: (context, countdown, _) {
-                if (countdown == null) return const SizedBox.shrink();
-                return Center(
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 28),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 16,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.90),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: widget.accent, width: 1.4),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.5),
-                          blurRadius: 20,
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Next Episode in ${countdown}s',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            OutlinedButton(
-                              onPressed: () {
-                                HapticFeedback.selectionClick();
-                                wp.cancelAutoNext();
-                              },
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.white70,
-                                side: const BorderSide(color: Colors.white30),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              child: const Text('Cancel'),
-                            ),
-                            const SizedBox(width: 12),
-                            FilledButton(
-                              onPressed: () {
-                                HapticFeedback.selectionClick();
-                                wp.playNextEpisode(context: context);
-                              },
-                              style: FilledButton.styleFrom(
-                                backgroundColor: widget.accent,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              child: const Text('Play Now'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-
-            // ── 6. Visual HUD Indicators (Always on top, pass touches) ──
+            // ── 3b. Double-Tap Seek Arcs (behind Skip pills, pass touches) ──
             IgnorePointer(
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Double Tap Seek Visual Indicators (VLC-style 1/3 rounded arc with smooth fade)
                   FadeTransition(
                     opacity: _leftSeekFade,
                     child: Align(
@@ -945,7 +835,357 @@ class _PlayerControlsState extends State<PlayerControls>
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
 
+            // ── 4. Floating Skip Intro / Outro / Recap Pills ──
+            ValueListenableBuilder<bool>(
+              valueListenable: wp.showSkipIntroNotifier,
+              builder: (context, showIntro, _) {
+                if (!showIntro) return const SizedBox.shrink();
+                return Positioned(
+                  bottom: 74,
+                  right: 16,
+                  child: SkipButton(
+                    label: 'Skip Intro',
+                    accent: widget.accent,
+                    autoSkip: wp.autoSkipIntroEnabled,
+                    onAutoSkipComplete: () => wp.skipIntro(isAuto: true),
+                    onDismiss: () {
+                      HapticFeedback.selectionClick();
+                      wp.dismissIntro();
+                    },
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      wp.skipIntro();
+                    },
+                  ),
+                );
+              },
+            ),
+
+            ValueListenableBuilder<bool>(
+              valueListenable: wp.showSkipOutroNotifier,
+              builder: (context, showOutro, _) {
+                if (!showOutro) return const SizedBox.shrink();
+                return Positioned(
+                  bottom: 74,
+                  right: 16,
+                  child: SkipButton(
+                    label: 'Skip Outro',
+                    accent: widget.accent,
+                    autoSkip: wp.autoSkipOutroEnabled,
+                    onAutoSkipComplete: () => wp.skipOutro(isAuto: true),
+                    onDismiss: () {
+                      HapticFeedback.selectionClick();
+                      wp.dismissOutro();
+                    },
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      wp.skipOutro();
+                    },
+                  ),
+                );
+              },
+            ),
+
+            ValueListenableBuilder<bool>(
+              valueListenable: wp.showSkipRecapNotifier,
+              builder: (context, showRecap, _) {
+                if (!showRecap) return const SizedBox.shrink();
+                return Positioned(
+                  bottom: 74,
+                  right: 16,
+                  child: SkipButton(
+                    label: 'Skip Recap',
+                    accent: widget.accent,
+                    autoSkip: wp.autoSkipRecapEnabled,
+                    onAutoSkipComplete: () => wp.skipRecap(isAuto: true),
+                    onDismiss: () {
+                      HapticFeedback.selectionClick();
+                      wp.dismissRecap();
+                    },
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      wp.skipRecap();
+                    },
+                  ),
+                );
+              },
+            ),
+
+            // ── 5. Auto-Next Episode Countdown Card (Bottom-Right Up Next) ──
+            ValueListenableBuilder<int?>(
+              valueListenable: wp.autoNextCountdownNotifier,
+              builder: (context, countdown, _) {
+                if (countdown == null) return const SizedBox.shrink();
+                final nextEp = wp.nextEpisode;
+                final nextNum =
+                    nextEp?.number ?? ((wp.currentEpisode?.number ?? 0) + 1);
+                final nextTitle = nextEp?.title.trim() ?? '';
+                final thumbUrl =
+                    nextEp?.image ??
+                    widget.anime?.bannerUrl ??
+                    widget.anime?.coverUrl;
+                final totalSec = SharedPreferencesService().autoNextDuration
+                    .clamp(1, 60);
+                final progress = (1.0 - (countdown / totalSec)).clamp(0.0, 1.0);
+                final onAccent =
+                    ThemeData.estimateBrightnessForColor(widget.accent) ==
+                        Brightness.dark
+                    ? Colors.white
+                    : Colors.black;
+
+                return Positioned(
+                  right: 20,
+                  bottom: 24,
+                  child: AnimatedBuilder(
+                    animation: _fadeAnimation,
+                    builder: (context, child) => Padding(
+                      padding: EdgeInsets.only(
+                        bottom: 48.0 * _fadeAnimation.value,
+                      ),
+                      child: child,
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      left: false,
+                      child: Container(
+                        width: 300,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: const Color(0xE6121216),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            width: 1,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              blurRadius: 24,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                12,
+                                12,
+                                12,
+                                10,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: SizedBox(
+                                          width: 72,
+                                          height: 44,
+                                          child: Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              if (thumbUrl != null)
+                                                CachedNetworkImage(
+                                                  imageUrl: thumbUrl,
+                                                  cacheManager:
+                                                      ImageCacheService
+                                                          .animeImageCache,
+                                                  fit: BoxFit.cover,
+                                                  errorWidget: (_, _, _) =>
+                                                      const ColoredBox(
+                                                        color: Color(
+                                                          0xFF1F1F26,
+                                                        ),
+                                                      ),
+                                                )
+                                              else
+                                                const ColoredBox(
+                                                  color: Color(0xFF1F1F26),
+                                                ),
+                                              ColoredBox(
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.28,
+                                                ),
+                                              ),
+                                              const Center(
+                                                child: Icon(
+                                                  Icons.play_arrow_rounded,
+                                                  color: Colors.white,
+                                                  size: 20,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'UP NEXT · ${countdown}s',
+                                              style: TextStyle(
+                                                color: widget.accent,
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.7,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              nextTitle.isNotEmpty
+                                                  ? 'Ep $nextNum · $nextTitle'
+                                                  : 'Episode $nextNum',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                height: 1.25,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextButton(
+                                          onPressed: () {
+                                            HapticFeedback.selectionClick();
+                                            wp.cancelAutoNext();
+                                          },
+                                          style: TextButton.styleFrom(
+                                            foregroundColor: Colors.white70,
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 8,
+                                            ),
+                                            minimumSize: const Size(0, 34),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              side: BorderSide(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.16,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'Cancel',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        flex: 2,
+                                        child: FilledButton.icon(
+                                          onPressed: () {
+                                            HapticFeedback.selectionClick();
+                                            wp.playNextEpisode(
+                                              context: context,
+                                            );
+                                          },
+                                          icon: const Icon(
+                                            Icons.play_arrow_rounded,
+                                            size: 17,
+                                          ),
+                                          label: const Text(
+                                            'Play Now',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: widget.accent,
+                                            foregroundColor: onAccent,
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 8,
+                                            ),
+                                            minimumSize: const Size(0, 34),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            TweenAnimationBuilder<double>(
+                              tween: Tween<double>(end: progress),
+                              duration: const Duration(milliseconds: 950),
+                              builder: (context, val, _) =>
+                                  LinearProgressIndicator(
+                                    value: val,
+                                    minHeight: 3,
+                                    backgroundColor: Colors.white.withValues(
+                                      alpha: 0.10,
+                                    ),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      widget.accent,
+                                    ),
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+
+            // ── 5b. Episode Ended / Netflix-style Recommendations Overlay ──
+            ListenableBuilder(
+              listenable: Listenable.merge([
+                wp.isPlaybackEndedNotifier,
+                wp.autoNextCountdownNotifier,
+              ]),
+              builder: (context, _) {
+                if (!wp.isPlaybackEndedNotifier.value ||
+                    wp.autoNextCountdownNotifier.value != null) {
+                  return const SizedBox.shrink();
+                }
+                return PlayerEndOverlay(
+                  wp: wp,
+                  anime: widget.anime,
+                  accent: widget.accent,
+                  onExit: widget.onBack ?? () => Navigator.of(context).pop(),
+                  onOpenAnime:
+                      widget.onOpenAnime ??
+                      (target) => Navigator.of(context).pop(target),
+                );
+              },
+            ),
+
+            // ── 6. Visual HUD Indicators (Always on top, pass touches) ──
+            IgnorePointer(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
                   // Aspect Ratio Change Pill HUD Indicator
                   ValueListenableBuilder<String?>(
                     valueListenable: wp.aspectRatioNoticeNotifier,

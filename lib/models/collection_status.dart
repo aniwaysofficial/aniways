@@ -63,7 +63,14 @@ enum CollectionStatus {
   String get label => title;
 
   /// All collections available in the Saved & Library screen.
-  static const List<CollectionStatus> all = values;
+  static const List<CollectionStatus> all = [
+    watching,
+    favorites,
+    planToWatch,
+    completed,
+    onHold,
+    dropped,
+  ];
 
   /// The 5 primary user watch statuses (excluding Favorites).
   static const List<CollectionStatus> watchStatuses = [

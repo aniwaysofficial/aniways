@@ -4,6 +4,7 @@ import 'package:persistent_bottom_nav_bar_v2/persistent_bottom_nav_bar_v2.dart'
 
 import 'package:aniways/core/network/anilist_service.dart';
 import 'package:aniways/core/responsive.dart';
+import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
 import 'package:aniways/core/widgets/aniways_loading_indicator.dart';
@@ -27,10 +28,14 @@ class CharacterDetailsScreen extends StatefulWidget {
     super.key,
     required this.character,
     this.initialTab = 0,
+    this.heroTag,
+    this.inheritedTheme,
   });
 
   final AnimeCharacter character;
   final int initialTab;
+  final String? heroTag;
+  final ThemeData? inheritedTheme;
 
   @override
   State<CharacterDetailsScreen> createState() => _CharacterDetailsScreenState();
@@ -112,9 +117,9 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
   }
 
   void _openAnime(AnimeMedia media) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => AnimeDetailsScreen(anime: media)),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => AnimeDetailsScreen(anime: media)));
   }
 
   void _openCharacter(StaffVoiceRole role) {
@@ -125,6 +130,7 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => CharacterDetailsScreen(
+          inheritedTheme: widget.inheritedTheme ?? Theme.of(context),
           character: AnimeCharacter(
             id: role.characterId!,
             name: role.characterName ?? 'Unknown',
@@ -146,6 +152,14 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final effectiveTheme = widget.inheritedTheme ?? Theme.of(context);
+    return Theme(
+      data: effectiveTheme,
+      child: Builder(builder: (context) => _buildContent(context)),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final hasVoiceActor =
         (widget.character.voiceActorId != null &&
@@ -173,7 +187,7 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
         children: [
           OneUiScrollView(
             title: screenTitle,
-            horizontalPadding: inset,
+            horizontalPadding: 0,
             bottomPadding: bottomPad,
             children: [
               if (effectiveTabIndex == 0)
@@ -183,6 +197,8 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
                   loading: _loading,
                   error: _error,
                   showSpoilers: _showSpoilers,
+                  horizontalInset: inset,
+                  heroTag: widget.heroTag,
                   onToggleSpoilers: () =>
                       setState(() => _showSpoilers = !_showSpoilers),
                   onRetry: _load,
@@ -192,23 +208,29 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
                   onTapAnime: _openAnime,
                 )
               else
-                _VoiceActorTabBody(
-                  fallback: widget.character,
-                  profile: staffProfile,
-                  loading: _loading,
-                  error: _error,
-                  showSpoilers: _showSpoilers,
-                  onToggleSpoilers: () =>
-                      setState(() => _showSpoilers = !_showSpoilers),
-                  onRetry: _load,
-                  onTapAnime: _openAnime,
-                  onTapCharacter: _openCharacter,
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  child: _VoiceActorTabBody(
+                    fallback: widget.character,
+                    profile: staffProfile,
+                    loading: _loading,
+                    error: _error,
+                    showSpoilers: _showSpoilers,
+                    onToggleSpoilers: () =>
+                        setState(() => _showSpoilers = !_showSpoilers),
+                    onRetry: _load,
+                    onTapAnime: _openAnime,
+                    onTapCharacter: _openCharacter,
+                  ),
                 ),
               if (_error != null && _details == null) ...[
                 const SizedBox(height: 16),
-                ErrorCard(
-                  message: 'Could not load full AniList details.',
-                  onRetry: _load,
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  child: ErrorCard(
+                    message: 'Could not load full AniList details.',
+                    onRetry: _load,
+                  ),
                 ),
               ],
             ],
@@ -218,7 +240,8 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
               left: isWide ? kRailWidth : 0,
               right: 0,
               bottom:
-                  kNavBarBottomMargin + MediaQuery.viewPaddingOf(context).bottom,
+                  kNavBarBottomMargin +
+                  MediaQuery.viewPaddingOf(context).bottom,
               child: RepaintBoundary(
                 child: Center(
                   child: ConstrainedBox(
@@ -265,7 +288,8 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
                         boxShadow: [
                           BoxShadow(
                             color: cs.primary.withValues(
-                              alpha: Theme.of(context).brightness ==
+                              alpha:
+                                  Theme.of(context).brightness ==
                                       Brightness.dark
                                   ? 0.20
                                   : 0.12,
@@ -277,8 +301,8 @@ class _CharacterDetailsScreenState extends State<CharacterDetailsScreen> {
                         ],
                         border: Border.all(
                           color: cs.outlineVariant.withValues(
-                            alpha: Theme.of(context).brightness ==
-                                    Brightness.dark
+                            alpha:
+                                Theme.of(context).brightness == Brightness.dark
                                 ? 0.35
                                 : 0.45,
                           ),
@@ -303,6 +327,8 @@ class _CharacterTabBody extends StatelessWidget {
     required this.loading,
     required this.error,
     required this.showSpoilers,
+    required this.horizontalInset,
+    this.heroTag,
     required this.onToggleSpoilers,
     required this.onRetry,
     this.onTapVoiceActor,
@@ -314,6 +340,8 @@ class _CharacterTabBody extends StatelessWidget {
   final bool loading;
   final Object? error;
   final bool showSpoilers;
+  final double horizontalInset;
+  final String? heroTag;
   final VoidCallback onToggleSpoilers;
   final VoidCallback onRetry;
   final VoidCallback? onTapVoiceActor;
@@ -340,101 +368,136 @@ class _CharacterTabBody extends StatelessWidget {
         (Icons.favorite_rounded, _formatCount(profile!.favourites!)),
     ];
 
+    final hPad = EdgeInsets.symmetric(horizontal: horizontalInset);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _HeroHeader(
-          heroTag: 'character-${fallback.id}',
-          imageUrl: imageUrl,
-          title: name,
-          nativeName: nativeName,
-          alternatives: profile?.alternatives ?? const [],
-          badge: fallback.roleLabel,
-          highlightBadge: fallback.isMain,
-          chips: chips,
-        ),
-        if (onTapVoiceActor != null && fallback.voiceActor != null) ...[
-          const SizedBox(height: 12),
-          Material(
-            color: cs.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(999),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: onTapVoiceActor,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ClipOval(
-                      child: SizedBox(
-                        width: 26,
-                        height: 26,
-                        child: AnimeImage(
-                          fallback.voiceActorImageUrl,
-                          alignment: Alignment.topCenter,
-                          cacheWidth: 96,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'Voiced by ${fallback.voiceActor!}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 16,
-                      color: cs.primary,
-                    ),
-                  ],
-                ),
+        Padding(
+          padding: hPad,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _HeroHeader(
+                heroTag: heroTag ?? 'character-${fallback.id}',
+                imageUrl: imageUrl,
+                title: name,
+                nativeName: nativeName,
+                alternatives: profile?.alternatives ?? const [],
+                badge: fallback.roleLabel,
+                highlightBadge: fallback.isMain,
+                chips: chips,
               ),
-            ),
+              if (onTapVoiceActor != null && fallback.voiceActor != null) ...[
+                const SizedBox(height: 12),
+                Material(
+                  color: cs.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: onTapVoiceActor,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ClipOval(
+                            child: SizedBox(
+                              width: 26,
+                              height: 26,
+                              child: AnimeImage(
+                                fallback.voiceActorImageUrl,
+                                alignment: Alignment.topCenter,
+                                cacheWidth: 96,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Voiced by ${fallback.voiceActor!}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: cs.onSurface,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: cs.primary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (loading && profile == null) ...[
+                const SizedBox(height: 28),
+                const Center(child: AniwaysLoadingIndicator(size: 36)),
+              ],
+              if (rawDesc.trim().isNotEmpty) ...[
+                const SizedBox(height: 20),
+                _BioSection(
+                  rawDescription: rawDesc,
+                  showSpoilers: showSpoilers,
+                  onToggleSpoilers: onToggleSpoilers,
+                ),
+              ],
+            ],
           ),
-        ],
-        if (loading && profile == null) ...[
-          const SizedBox(height: 28),
-          const Center(child: AniwaysLoadingIndicator(size: 36)),
-        ],
-        if (rawDesc.trim().isNotEmpty) ...[
-          const SizedBox(height: 20),
-          _BioSection(
-            rawDescription: rawDesc,
-            showSpoilers: showSpoilers,
-            onToggleSpoilers: onToggleSpoilers,
-          ),
-        ],
+        ),
         if (profile != null && profile!.appearances.isNotEmpty) ...[
           const SizedBox(height: 22),
-          _SectionTitle('Appears In (${profile!.appearances.length})'),
+          Padding(
+            padding: hPad,
+            child: _SectionTitle('Appears In (${profile!.appearances.length})'),
+          ),
           const SizedBox(height: 10),
-          SizedBox(
-            height: 230,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: profile!.appearances.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final item = profile!.appearances[index];
-                return SizedBox(
-                  width: 116,
-                  child: AnimeCard(
-                    anime: item.media,
-                    width: 116,
-                  ),
-                );
-              },
-            ),
+          ValueListenableBuilder<AnimeGridConfig>(
+            valueListenable: SharedPreferencesService().gridLayoutNotifier,
+            builder: (context, gridConfig, _) {
+              final cardStyle = gridConfig.effectiveCardStyle;
+              final rowHeight =
+                  116 / kPosterAspect +
+                  animeCardTextHeight(
+                    context,
+                    showTitle: gridConfig.showTitle,
+                    showSubtitle: gridConfig.showSubtitle,
+                    cardStyle: cardStyle,
+                  );
+              return SizedBox(
+                height: rowHeight,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  clipBehavior: Clip.none,
+                  padding: hPad,
+                  itemCount: profile!.appearances.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (context, index) {
+                    final item = profile!.appearances[index];
+                    return SizedBox(
+                      width: 116,
+                      child: AnimeCard(
+                        anime: item.media,
+                        width: 116,
+                        heroPrefix: 'char-appears-${fallback.id}',
+                        showScoreBadge: gridConfig.showScoreBadge,
+                        showTitle: gridConfig.showTitle,
+                        showSubtitle: gridConfig.showSubtitle,
+                        cardStyle: cardStyle,
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
           ),
         ],
       ],
@@ -475,7 +538,10 @@ class _VoiceActorTabBody extends StatelessWidget {
 
     final chips = <(IconData, String)>[
       if (profile?.language != null || fallback.voiceActorLanguage != null)
-        (Icons.translate_rounded, profile?.language ?? fallback.voiceActorLanguage!),
+        (
+          Icons.translate_rounded,
+          profile?.language ?? fallback.voiceActorLanguage!,
+        ),
       if (profile?.homeTown != null && profile!.homeTown!.trim().isNotEmpty)
         (Icons.place_outlined, profile!.homeTown!),
       if (profile?.age != null) (Icons.cake_outlined, 'Age ${profile!.age}'),
@@ -581,7 +647,13 @@ class _HeroHeader extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            heroTag != null ? Hero(tag: heroTag!, child: poster) : poster,
+            heroTag != null
+                ? Hero(
+                    tag: heroTag!,
+                    transitionOnUserGestures: true,
+                    child: poster,
+                  )
+                : poster,
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -614,10 +686,8 @@ class _HeroHeader extends StatelessWidget {
                   ],
                   Text(
                     title,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      height: 1.15,
-                    ),
+                    style: Theme.of(context).textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.w800, height: 1.15),
                   ),
                   if (nativeName != null && nativeName!.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),

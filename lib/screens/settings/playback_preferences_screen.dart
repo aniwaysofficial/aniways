@@ -35,6 +35,7 @@ class _PlaybackPreferencesScreenState extends State<PlaybackPreferencesScreen> {
     final autoNextSecs = _prefs.autoNextDuration;
     final autoSkipIntro = _prefs.autoSkipIntro;
     final autoSkipOutro = _prefs.autoSkipOutro;
+    final autoSkipRecap = _prefs.autoSkipRecap;
     final seekStep = _prefs.doubleTapSeekDuration;
     final swipeGestures = _prefs.enableSwipeGestures;
     final speedBoost = _prefs.enableLongPressSpeedBoost;
@@ -126,6 +127,24 @@ class _PlaybackPreferencesScreenState extends State<PlaybackPreferencesScreen> {
                   isLast: false,
                   onSelected: (val) async {
                     await _prefs.setDefaultAudioTrack(val);
+                    setState(() {});
+                  },
+                ),
+                const SizedBox(height: 2),
+                SettingsSelectorTile<String>(
+                  icon: Icons.translate_rounded,
+                  color: cat.playback,
+                  title: 'Preferred Dub Language',
+                  subtitle: 'Auto-select when streams have multiple audio tracks',
+                  currentValue: _prefs.preferredDubLanguage,
+                  options: [
+                    for (final d in DubLanguage.all)
+                      SettingsOption(d.value, d.label, d.description),
+                  ],
+                  isFirst: false,
+                  isLast: false,
+                  onSelected: (val) async {
+                    await _prefs.setPreferredDubLanguage(val);
                     setState(() {});
                   },
                 ),
@@ -363,9 +382,24 @@ class _PlaybackPreferencesScreenState extends State<PlaybackPreferencesScreen> {
                       'Automatically jump past ending themes when detected',
                   value: autoSkipOutro,
                   isFirst: false,
-                  isLast: true,
+                  isLast: false,
                   onChanged: (val) async {
                     await _prefs.setAutoSkipOutro(val);
+                    setState(() {});
+                  },
+                ),
+                const SizedBox(height: 2),
+                SettingsSwitchTile(
+                  icon: Icons.fast_forward_rounded,
+                  color: cat.playback,
+                  title: 'Auto-Skip Recap',
+                  subtitle:
+                      'Automatically skip episode recaps when detected',
+                  value: autoSkipRecap,
+                  isFirst: false,
+                  isLast: true,
+                  onChanged: (val) async {
+                    await _prefs.setAutoSkipRecap(val);
                     setState(() {});
                   },
                 ),

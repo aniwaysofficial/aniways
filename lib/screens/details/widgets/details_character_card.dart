@@ -5,9 +5,14 @@ import 'package:aniways/screens/details/character_details_screen.dart';
 
 /// Character poster, name, role badge and voice actor card.
 class DetailsCharacterCard extends StatelessWidget {
-  const DetailsCharacterCard({super.key, required this.character});
+  const DetailsCharacterCard({
+    super.key,
+    required this.character,
+    this.heroTag,
+  });
 
   final AnimeCharacter character;
+  final String? heroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -15,6 +20,7 @@ class DetailsCharacterCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final scaler = MediaQuery.textScalerOf(context);
     final subtitle = character.voiceActor ?? character.roleLabel ?? '';
+    final effectiveTag = heroTag ?? 'character-${character.id}';
 
     return RepaintBoundary(
       child: SizedBox(
@@ -26,7 +32,11 @@ class DetailsCharacterCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(kPosterRadius),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => CharacterDetailsScreen(character: character),
+                builder: (_) => CharacterDetailsScreen(
+                  character: character,
+                  heroTag: effectiveTag,
+                  inheritedTheme: theme,
+                ),
               ),
             ),
             child: Column(
@@ -34,53 +44,52 @@ class DetailsCharacterCard extends StatelessWidget {
               children: [
                 AspectRatio(
                   aspectRatio: kPosterAspect,
-                  child: Hero(
-                    tag: 'character-${character.id}',
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(kPosterRadius),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          AnimeImage(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Hero(
+                        tag: effectiveTag,
+                        transitionOnUserGestures: true,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(kPosterRadius),
+                          child: AnimeImage(
                             character.imageUrl,
                             alignment: Alignment.topCenter,
                             cacheWidth: 250,
                           ),
-                          if (character.isMain)
-                            Positioned(
-                              left: 6,
-                              top: 6,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
+                        ),
+                      ),
+                      if (character.isMain)
+                        Positioned(
+                          left: 6,
+                          top: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.primary,
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: cs.primary,
-                                  borderRadius: BorderRadius.circular(8),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.35,
-                                      ),
-                                      blurRadius: 6,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  'Main',
-                                  style: TextStyle(
-                                    color: cs.onPrimary,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
+                              ],
+                            ),
+                            child: Text(
+                              'Main',
+                              style: TextStyle(
+                                color: cs.onPrimary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
-                        ],
-                      ),
-                    ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 8),

@@ -339,7 +339,14 @@ class WatchRepository {
             _db.episodeProgress.episodeNumber
                 .equalsExp(_db.watchHistory.episodeNumber),
       ),
-    ]);
+      leftOuterJoin(
+        _db.collectionEntries,
+        _db.collectionEntries.animeId.equalsExp(_db.watchHistory.animeId) &
+            _db.collectionEntries.collectionId
+                .isIn(const ['completed', 'dropped']),
+      ),
+    ])
+      ..where(_db.collectionEntries.collectionId.isNull());
 
     return query.watch().asyncMap((rows) async {
       final items = <ContinueWatchingItem>[];

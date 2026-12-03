@@ -90,6 +90,29 @@ class ExtensionManager {
     }
   }
 
+  /// Reloads all enabled installed extensions from the database and disk
+  /// (e.g. after restoring a backup).
+  Future<void> reloadInstalledExtensions() async {
+    if (!_isInitialized) {
+      await initialize();
+      return;
+    }
+    try {
+      final all = await _dbRepo.getInstalledExtensions();
+      _installedCache = all;
+      _cacheLoaded = true;
+      for (final ext in all.where((e) => e.isEnabled)) {
+        final script = await _fileStorage.readScript(ext.id);
+        if (script != null && script.isNotEmpty) {
+          await _runtime.loadExtension(ext.id, script);
+        }
+      }
+      log.i('ExtensionManager: Reloaded ${all.length} installed extensions.');
+    } catch (e) {
+      log.e('ExtensionManager: Failed to reload extensions: $e');
+    }
+  }
+
   /// Installs or updates an extension from script content and manifest.
   Future<bool> installExtension(ExtensionManifest manifest, String scriptCode) async {
     if (!_isInitialized) await initialize();

@@ -1,7 +1,7 @@
 name: aniways
 description: "Aniways - An anime tracking, schedule, and discovery app."
 publish_to: "none"
-version: 1.2.0-beta+3
+version: 1.3.0-beta+3
 
 environment:
   sdk: ^3.13.7
@@ -51,7 +51,7 @@ dependencies:
   palette_generator_plus: ^1.0.0
 
   # video
-  better_player: ^1.37.0
+  better_player: ^1.39.0
   wakelock_plus: ^1.8.2
 
   # sql

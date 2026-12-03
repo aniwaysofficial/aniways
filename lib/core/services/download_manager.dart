@@ -29,6 +29,7 @@ class _QueuedDownloadTask {
     this.preferredProviderId,
     this.preferredQuality,
     this.episodeIdHint,
+    this.selectedStreamAudios,
   });
 
   final AnimeMedia anime;
@@ -39,6 +40,7 @@ class _QueuedDownloadTask {
   final String? preferredProviderId;
   final String? preferredQuality;
   final String? episodeIdHint;
+  final List<String>? selectedStreamAudios;
 
   String get key => DownloadManager.taskKey(anime.id, episodeNumber, audio);
 }
@@ -146,6 +148,7 @@ class DownloadManager {
     String? preferredProviderId,
     String? preferredQuality,
     String? episodeIdHint,
+    List<String>? selectedStreamAudios,
   }) async {
     final key = taskKey(anime.id, episodeNumber, audio);
     _pausedOrCanceledKeys.remove(key);
@@ -191,6 +194,7 @@ class DownloadManager {
         preferredProviderId: preferredProviderId ?? existing?.providerId,
         preferredQuality: quality,
         episodeIdHint: episodeIdHint,
+        selectedStreamAudios: selectedStreamAudios,
       ),
     );
 
@@ -231,6 +235,7 @@ class DownloadManager {
     required String audio,
     String? preferredProviderId,
     String? preferredQuality,
+    List<String>? selectedStreamAudios,
   }) async {
     for (final ep in episodes) {
       await enqueueEpisode(
@@ -242,7 +247,178 @@ class DownloadManager {
         preferredProviderId: preferredProviderId,
         preferredQuality: preferredQuality,
         episodeIdHint: ep.id,
+        selectedStreamAudios: selectedStreamAudios,
       );
+    }
+  }
+
+  final Map<String, List<({String name, String? language, bool isDefault})>>
+      _streamAudioProbeCache = {};
+
+  String _streamAudioCacheKey({
+    required int animeId,
+    String? preferredProviderId,
+    required String audio,
+  }) =>
+      '${animeId}_${preferredProviderId ?? ''}_$audio';
+
+  final Map<String, List<String>> _localAudioTracksCache = {};
+
+  /// Reads the `#EXT-X-MEDIA:TYPE=AUDIO` track names from a completed
+  /// local HLS `master.m3u8` (cached in memory per [localPath]).
+  List<String> getDownloadedAudioTracks(String? localPath) {
+    if (localPath == null ||
+        localPath.isEmpty ||
+        !localPath.toLowerCase().endsWith('.m3u8')) {
+      return const [];
+    }
+    final cached = _localAudioTracksCache[localPath];
+    if (cached != null) return cached;
+
+    try {
+      final file = File(localPath);
+      if (!file.existsSync()) return const [];
+      final content = file.readAsStringSync();
+      final typeRegex = RegExp(r'TYPE=AUDIO\b', caseSensitive: false);
+      final nameRegex = RegExp(r'NAME="([^"]+)"');
+      final langRegex = RegExp(r'LANGUAGE="([^"]+)"');
+      final names = <String>[];
+      for (final raw in content.split('\n')) {
+        final line = raw.trim();
+        if (!line.startsWith('#EXT-X-MEDIA:') || !typeRegex.hasMatch(line)) {
+          continue;
+        }
+        final name = nameRegex.firstMatch(line)?.group(1)?.trim();
+        final lang = langRegex.firstMatch(line)?.group(1)?.trim();
+        final label = (name != null && name.isNotEmpty)
+            ? name
+            : (lang != null && lang.isNotEmpty ? lang.toUpperCase() : '');
+        if (label.isNotEmpty && !names.contains(label)) {
+          names.add(label);
+        }
+      }
+      _localAudioTracksCache[localPath] = names;
+      return names;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Human-readable audio badge (`SUB`, `DUB`, or `MULTI`) for a downloaded,
+  /// downloading, or queued episode.
+  String formatEpisodeAudioLabel(DownloadedEpisode ep) {
+    final tracks = getDownloadedAudioTracks(ep.localVideoPath);
+    if (tracks.length > 1) return 'MULTI';
+    if (tracks.length == 1) {
+      return _singleTrackCategory(tracks.first, fallback: ep.audio);
+    }
+
+    final key = '${ep.animeId}_${ep.episodeNumber}_${ep.audio}';
+    final queued = _queue.where((t) => t.key == key).firstOrNull;
+    final activeSel =
+        queued?.selectedStreamAudios ??
+        _prefs.getPreferredDownloadStreamAudios(ep.animeId);
+    if (activeSel != null && activeSel.length > 1) return 'MULTI';
+    if (activeSel != null && activeSel.length == 1) {
+      return _singleTrackCategory(activeSel.first, fallback: ep.audio);
+    }
+    return ep.audio.toUpperCase();
+  }
+
+  String _singleTrackCategory(String trackName, {required String fallback}) {
+    if (SharedPreferencesService.matchesAudioTrack(
+      'japanese',
+      label: trackName,
+    )) {
+      return 'SUB';
+    }
+    final lower = trackName.trim().toLowerCase();
+    if (lower == 'audio' || lower == 'default') {
+      return fallback.toUpperCase();
+    }
+    return 'DUB';
+  }
+
+  /// Returns cached embedded audio tracks for [anime] if already probed/downloaded
+  /// in this session, or `null` if unknown.
+  List<({String name, String? language, bool isDefault})>?
+      getCachedStreamAudioTracks({
+    required int animeId,
+    String? preferredProviderId,
+    required String audio,
+  }) {
+    return _streamAudioProbeCache[_streamAudioCacheKey(
+      animeId: animeId,
+      preferredProviderId: preferredProviderId,
+      audio: audio,
+    )];
+  }
+
+  /// Probes the HLS master playlist for [episodeNumber] to see if it exposes
+  /// multiple demuxed `#EXT-X-MEDIA:TYPE=AUDIO` tracks.
+  Future<List<({String name, String? language, bool isDefault})>>
+      probeStreamAudioTracks({
+    required AnimeMedia anime,
+    required int episodeNumber,
+    required String audio,
+    String? preferredProviderId,
+    String? episodeIdHint,
+  }) async {
+    final cacheKey = _streamAudioCacheKey(
+      animeId: anime.id,
+      preferredProviderId: preferredProviderId,
+      audio: audio,
+    );
+    final cached = _streamAudioProbeCache[cacheKey];
+    if (cached != null) return cached;
+
+    try {
+      final resolved = await _resolveDownloadSource(
+        _QueuedDownloadTask(
+          anime: anime,
+          episodeNumber: episodeNumber,
+          audio: audio,
+          preferredProviderId: preferredProviderId,
+          episodeIdHint: episodeIdHint,
+        ),
+      );
+      if (resolved == null) return const [];
+      final source = resolved.$2;
+      final url = source.url;
+      if (source.type == StreamType.mp4 &&
+          !url.toLowerCase().contains('.m3u8')) {
+        _streamAudioProbeCache[cacheKey] = const [];
+        return const [];
+      }
+      final headers = source.headers.isEmpty ? null : source.headers;
+      final resp = await _dio
+          .get<String>(
+            url,
+            options: Options(headers: headers, responseType: ResponseType.plain),
+          )
+          .timeout(const Duration(seconds: 12));
+      final masterContent = resp.data ?? '';
+      final masterUri = Uri.parse(url);
+      final variant = _pickHlsVariant(
+        masterContent: masterContent,
+        baseUri: masterUri,
+        preferredQuality: _prefs.downloadQuality,
+      );
+      if (variant == null) return const [];
+      final tracks = _pickHlsAudioTracks(
+        masterContent: masterContent,
+        baseUri: masterUri,
+        audioGroupId: variant.audioGroupId,
+        preferredStreamAudio: _prefs.getPreferredStreamAudio(anime.id),
+      );
+      final result = tracks
+          .map((t) => (name: t.name, language: t.language, isDefault: t.isDefault))
+          .toList();
+      _streamAudioProbeCache[cacheKey] = result;
+      return result;
+    } catch (e) {
+      log.d('probeStreamAudioTracks skipped/failed: $e');
+      return const [];
     }
   }
 
@@ -412,6 +588,9 @@ class DownloadManager {
     _cancelActiveToken(key, 'Canceled by user');
 
     final row = await _repo.getDownload(animeId, episodeNumber, audio);
+    if (row != null && row.localVideoPath.isNotEmpty) {
+      _localAudioTracksCache.remove(row.localVideoPath);
+    }
     await _repo.deleteDownload(animeId, episodeNumber, audio);
     _clearProgress(key);
 
@@ -430,6 +609,9 @@ class DownloadManager {
   Future<void> deleteAnimeDownloads(int animeId) async {
     final rows = await _repo.getAnimeDownloadRows(animeId);
     for (final row in rows) {
+      if (row.localVideoPath.isNotEmpty) {
+        _localAudioTracksCache.remove(row.localVideoPath);
+      }
       final key = taskKey(animeId, row.episodeNumber, row.audio);
       _pausedOrCanceledKeys.add(key);
       _waitingNetworkTasks.remove(key);
@@ -1083,8 +1265,8 @@ class DownloadManager {
     final masterContent = masterResp.data ?? '';
     final masterUri = Uri.parse(source.url);
 
-    // 2. If master playlist, pick best matching quality variant
-    final variantUri = _pickHlsVariant(
+    // 2. If master playlist, pick best matching quality variant (and audio track if demuxed)
+    final variant = _pickHlsVariant(
       masterContent: masterContent,
       baseUri: masterUri,
       preferredQuality: task.preferredQuality ?? _prefs.downloadQuality,
@@ -1092,84 +1274,149 @@ class DownloadManager {
 
     final String mediaContent;
     final Uri mediaBaseUri;
-    if (variantUri != null) {
+    if (variant != null) {
       final mediaResp = await _dio.get<String>(
-        variantUri.toString(),
+        variant.uri.toString(),
         cancelToken: cancelToken,
         options: Options(headers: headers, responseType: ResponseType.plain),
       );
       mediaContent = mediaResp.data ?? '';
-      mediaBaseUri = variantUri;
+      mediaBaseUri = variant.uri;
     } else {
       mediaContent = masterContent;
       mediaBaseUri = masterUri;
     }
 
-    // 3. Parse lines & build download jobs + rewritten local index.m3u8
-    final lines = const LineSplitter().convert(mediaContent);
-    final rewrittenLines = <String>[];
-    final jobs = <({Uri remote, File local})>[];
-    int segIndex = 0;
-    int keyIndex = 0;
-    int mapIndex = 0;
-
-    final uriAttrRegex = RegExp(r'URI="([^"]+)"');
-
-    for (final rawLine in lines) {
-      final line = rawLine.trim();
-      if (line.isEmpty) continue;
-
-      if (line.startsWith('#EXT-X-KEY:')) {
-        final match = uriAttrRegex.firstMatch(line);
-        if (match != null) {
-          final remoteKey = mediaBaseUri.resolve(match.group(1)!);
-          final localName = 'key_${keyIndex++}.key';
-          final localFile = File('${epDir.path}${Platform.pathSeparator}$localName');
-          jobs.add((remote: remoteKey, local: localFile));
-          rewrittenLines.add(line.replaceFirst(match.group(1)!, localName));
-        } else {
-          rewrittenLines.add(line);
-        }
-      } else if (line.startsWith('#EXT-X-MAP:')) {
-        final match = uriAttrRegex.firstMatch(line);
-        if (match != null) {
-          final remoteMap = mediaBaseUri.resolve(match.group(1)!);
-          final localName = 'init_${mapIndex++}.mp4';
-          final localFile = File('${epDir.path}${Platform.pathSeparator}$localName');
-          jobs.add((remote: remoteMap, local: localFile));
-          rewrittenLines.add(line.replaceFirst(match.group(1)!, localName));
-        } else {
-          rewrittenLines.add(line);
-        }
-      } else if (line.startsWith('#')) {
-        rewrittenLines.add(line);
-      } else {
-        final remoteSeg = mediaBaseUri.resolve(line);
-        final ext = remoteSeg.path.toLowerCase().endsWith('.m4s') ? 'm4s' : 'ts';
-        final localName = 'seg_${segIndex.toString().padLeft(5, '0')}.$ext';
-        segIndex++;
-        final localFile = File('${epDir.path}${Platform.pathSeparator}$localName');
-        jobs.add((remote: remoteSeg, local: localFile));
-        rewrittenLines.add(localName);
+    if (variant != null) {
+      final cacheKey = _streamAudioCacheKey(
+        animeId: task.anime.id,
+        preferredProviderId: task.preferredProviderId,
+        audio: task.audio,
+      );
+      if (!_streamAudioProbeCache.containsKey(cacheKey)) {
+        final allTracks = _pickHlsAudioTracks(
+          masterContent: masterContent,
+          baseUri: masterUri,
+          audioGroupId: variant.audioGroupId,
+          preferredStreamAudio: _prefs.getPreferredStreamAudio(task.anime.id),
+        );
+        _streamAudioProbeCache[cacheKey] = allTracks
+            .map((t) => (name: t.name, language: t.language, isDefault: t.isDefault))
+            .toList();
       }
+    }
+
+    final savedDownloadAudios =
+        _prefs.getPreferredDownloadStreamAudios(task.anime.id);
+    final effectiveLanguagePref = task.audio == 'sub'
+        ? SharedPreferencesService.originalLanguageForCountry(
+            task.anime.countryOfOrigin,
+          )
+        : _prefs.preferredDubLanguage;
+    final audioTracks = variant != null
+        ? _pickHlsAudioTracks(
+            masterContent: masterContent,
+            baseUri: masterUri,
+            audioGroupId: variant.audioGroupId,
+            preferredStreamAudio: _prefs.getPreferredStreamAudio(task.anime.id),
+            preferredLanguage: effectiveLanguagePref,
+            selectedStreamAudios: task.selectedStreamAudios ?? savedDownloadAudios,
+          )
+        : const <({Uri uri, String name, String? language, bool isDefault})>[];
+
+    final audioPayloads =
+        <({String name, String? language, bool isDefault, Uri baseUri, String content})>[];
+    if (audioTracks.isNotEmpty) {
+      final fetched = await Future.wait(
+        audioTracks.map((t) async {
+          final resp = await _dio.get<String>(
+            t.uri.toString(),
+            cancelToken: cancelToken,
+            options: Options(headers: headers, responseType: ResponseType.plain),
+          );
+          return (
+            name: t.name,
+            language: t.language,
+            isDefault: t.isDefault,
+            baseUri: t.uri,
+            content: resp.data ?? '',
+          );
+        }),
+      );
+      for (final item in fetched) {
+        if (item.content.isNotEmpty) {
+          audioPayloads.add(item);
+        }
+      }
+    }
+
+    // 3. Parse lines & build download jobs + rewritten local playlists
+    final jobs = <({Uri remote, File local, bool isVideo})>[];
+    final hasSeparateAudio = audioPayloads.isNotEmpty;
+
+    final videoLines = _collectMediaPlaylistJobs(
+      playlistContent: mediaContent,
+      baseUri: mediaBaseUri,
+      epDir: epDir,
+      prefix: hasSeparateAudio ? 'v_' : '',
+      isVideo: true,
+      jobs: jobs,
+    );
+
+    final audioPlaylists = <({String fileName, String name, String? language, bool isDefault, List<String> lines})>[];
+    for (var i = 0; i < audioPayloads.length; i++) {
+      final a = audioPayloads[i];
+      final aLines = _collectMediaPlaylistJobs(
+        playlistContent: a.content,
+        baseUri: a.baseUri,
+        epDir: epDir,
+        prefix: 'a${i}_',
+        isVideo: false,
+        jobs: jobs,
+      );
+      audioPlaylists.add((
+        fileName: 'audio_$i.m3u8',
+        name: a.name,
+        language: a.language,
+        isDefault: a.isDefault,
+        lines: aLines,
+      ));
     }
 
     if (jobs.isEmpty) {
       throw Exception('Empty HLS playlist');
     }
 
-    // 4. Download segments concurrently (4 workers)
+    // 4. Download segments concurrently
     int completedCount = 0;
     int totalDownloadedBytes = 0;
+    int videoCompletedCount = 0;
+    int videoDownloadedBytes = 0;
+    int audioCompletedCount = 0;
+    int audioDownloadedBytes = 0;
     final totalSegments = jobs.length;
+    final videoTotalCount = jobs.where((j) => j.isVideo).length;
+    final audioTotalCount = totalSegments - videoTotalCount;
+    final minVideoSamples = (videoTotalCount * 0.1).ceil().clamp(3, 12);
+    final minAudioSamples = (audioTotalCount * 0.1).ceil().clamp(3, 12);
+    int estimatedVideoTotal = 0;
+    int estimatedAudioTotal = 0;
     DateTime lastDbTick = DateTime.now();
 
     // Count already-downloaded segments for resume
-    final pendingJobs = <({Uri remote, File local})>[];
+    final pendingJobs = <({Uri remote, File local, bool isVideo})>[];
     for (final job in jobs) {
       if (await job.local.exists() && await job.local.length() > 0) {
+        final len = await job.local.length();
         completedCount++;
-        totalDownloadedBytes += await job.local.length();
+        totalDownloadedBytes += len;
+        if (job.isVideo) {
+          videoCompletedCount++;
+          videoDownloadedBytes += len;
+        } else {
+          audioCompletedCount++;
+          audioDownloadedBytes += len;
+        }
       } else {
         pendingJobs.add(job);
       }
@@ -1204,11 +1451,61 @@ class DownloadManager {
 
         completedCount++;
         totalDownloadedBytes += bytes.length;
+        if (job.isVideo) {
+          videoCompletedCount++;
+          videoDownloadedBytes += bytes.length;
+        } else {
+          audioCompletedCount++;
+          audioDownloadedBytes += bytes.length;
+        }
         final frac = completedCount / totalSegments;
         _setProgress(task.key, frac, task: task);
 
-        final avgPerSeg = totalDownloadedBytes / completedCount;
-        final estimatedTotal = (avgPerSeg * totalSegments).round();
+        if (videoTotalCount > 0) {
+          if (videoCompletedCount == videoTotalCount) {
+            estimatedVideoTotal = videoDownloadedBytes;
+          } else if (videoCompletedCount >= minVideoSamples) {
+            if (estimatedVideoTotal == 0) {
+              estimatedVideoTotal =
+                  ((videoDownloadedBytes / videoCompletedCount) *
+                          videoTotalCount)
+                      .round();
+            } else if (videoDownloadedBytes > estimatedVideoTotal) {
+              final remaining = videoTotalCount - videoCompletedCount;
+              final avg = videoDownloadedBytes / videoCompletedCount;
+              estimatedVideoTotal =
+                  videoDownloadedBytes + (avg * remaining).round();
+            }
+          }
+        }
+
+        if (audioTotalCount > 0) {
+          if (audioCompletedCount == audioTotalCount) {
+            estimatedAudioTotal = audioDownloadedBytes;
+          } else if (audioCompletedCount >= minAudioSamples) {
+            if (estimatedAudioTotal == 0) {
+              estimatedAudioTotal =
+                  ((audioDownloadedBytes / audioCompletedCount) *
+                          audioTotalCount)
+                      .round();
+            } else if (audioDownloadedBytes > estimatedAudioTotal) {
+              final remaining = audioTotalCount - audioCompletedCount;
+              final avg = audioDownloadedBytes / audioCompletedCount;
+              estimatedAudioTotal =
+                  audioDownloadedBytes + (avg * remaining).round();
+            }
+          } else if (estimatedVideoTotal > 0 && estimatedAudioTotal == 0) {
+            // Conservative initial audio estimate (~7% of video per audio track)
+            estimatedAudioTotal =
+                (estimatedVideoTotal * 0.07 * audioPlaylists.length).round();
+          }
+        }
+
+        final stabilizedTotalBytes = completedCount == totalSegments
+            ? totalDownloadedBytes
+            : (estimatedVideoTotal > 0
+                  ? estimatedVideoTotal + estimatedAudioTotal
+                  : 0);
         final now = DateTime.now();
         if (now.difference(lastDbTick).inMilliseconds >= 600 ||
             completedCount == totalSegments) {
@@ -1219,7 +1516,7 @@ class DownloadManager {
               episodeNumber: task.episodeNumber,
               audio: task.audio,
               downloadedBytes: totalDownloadedBytes,
-              totalBytes: estimatedTotal,
+              totalBytes: stabilizedTotalBytes,
             ),
           );
         }
@@ -1240,22 +1537,132 @@ class DownloadManager {
       );
     }
 
-    // 5. Write local index.m3u8
+    // 5. Write local index.m3u8 (plus video.m3u8 & audio_*.m3u8 if demuxed)
     final localM3u8 = File('${epDir.path}${Platform.pathSeparator}index.m3u8');
-    await localM3u8.writeAsString(rewrittenLines.join('\n'));
+    if (hasSeparateAudio && audioPlaylists.isNotEmpty) {
+      final videoM3u8 = File('${epDir.path}${Platform.pathSeparator}video.m3u8');
+      await videoM3u8.writeAsString(videoLines.join('\n'));
+
+      final masterLines = <String>['#EXTM3U'];
+      for (final audio in audioPlaylists) {
+        final audioM3u8 = File(
+          '${epDir.path}${Platform.pathSeparator}${audio.fileName}',
+        );
+        await audioM3u8.writeAsString(audio.lines.join('\n'));
+
+        final langAttr = audio.language != null
+            ? ',LANGUAGE="${audio.language}"'
+            : '';
+        final defaultFlag = audio.isDefault ? 'YES' : 'NO';
+        masterLines.add(
+          '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="${audio.name}"$langAttr,DEFAULT=$defaultFlag,AUTOSELECT=YES,URI="${audio.fileName}"',
+        );
+      }
+
+      final resAttr = variant!.resolution != null
+          ? ',RESOLUTION=${variant.resolution}'
+          : '';
+      masterLines.add(
+        '#EXT-X-STREAM-INF:BANDWIDTH=${variant.bandwidth > 0 ? variant.bandwidth : 1000000}$resAttr,AUDIO="audio"',
+      );
+      masterLines.add('video.m3u8');
+      await localM3u8.writeAsString(masterLines.join('\n'));
+    } else {
+      await localM3u8.writeAsString(videoLines.join('\n'));
+    }
+    _localAudioTracksCache.remove(localM3u8.path);
     return (localM3u8.path, totalDownloadedBytes);
   }
 
-  Uri? _pickHlsVariant({
+  List<String> _collectMediaPlaylistJobs({
+    required String playlistContent,
+    required Uri baseUri,
+    required Directory epDir,
+    required String prefix,
+    required bool isVideo,
+    required List<({Uri remote, File local, bool isVideo})> jobs,
+  }) {
+    final lines = const LineSplitter().convert(playlistContent);
+    final rewrittenLines = <String>[];
+    int segIndex = 0;
+    int keyIndex = 0;
+    int mapIndex = 0;
+    final uriAttrRegex = RegExp(r'URI="([^"]+)"');
+
+    for (final rawLine in lines) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+
+      if (line.startsWith('#EXT-X-KEY:')) {
+        final match = uriAttrRegex.firstMatch(line);
+        if (match != null) {
+          final remoteKey = baseUri.resolve(match.group(1)!);
+          final localName = '${prefix}key_${keyIndex++}.key';
+          final localFile = File(
+            '${epDir.path}${Platform.pathSeparator}$localName',
+          );
+          jobs.add((remote: remoteKey, local: localFile, isVideo: isVideo));
+          rewrittenLines.add(line.replaceFirst(match.group(1)!, localName));
+        } else {
+          rewrittenLines.add(line);
+        }
+      } else if (line.startsWith('#EXT-X-MAP:')) {
+        final match = uriAttrRegex.firstMatch(line);
+        if (match != null) {
+          final remoteMap = baseUri.resolve(match.group(1)!);
+          final localName = '${prefix}init_${mapIndex++}.mp4';
+          final localFile = File(
+            '${epDir.path}${Platform.pathSeparator}$localName',
+          );
+          jobs.add((remote: remoteMap, local: localFile, isVideo: isVideo));
+          rewrittenLines.add(line.replaceFirst(match.group(1)!, localName));
+        } else {
+          rewrittenLines.add(line);
+        }
+      } else if (line.startsWith('#')) {
+        rewrittenLines.add(line);
+      } else {
+        final remoteSeg = baseUri.resolve(line);
+        final pathLower = remoteSeg.path.toLowerCase();
+        final ext = pathLower.endsWith('.m4s')
+            ? 'm4s'
+            : pathLower.endsWith('.aac')
+            ? 'aac'
+            : pathLower.endsWith('.mp4')
+            ? 'mp4'
+            : 'ts';
+        final localName =
+            '${prefix}seg_${segIndex.toString().padLeft(5, '0')}.$ext';
+        segIndex++;
+        final localFile = File(
+          '${epDir.path}${Platform.pathSeparator}$localName',
+        );
+        jobs.add((remote: remoteSeg, local: localFile, isVideo: isVideo));
+        rewrittenLines.add(localName);
+      }
+    }
+    return rewrittenLines;
+  }
+
+  ({Uri uri, int height, int bandwidth, String? resolution, String? audioGroupId})?
+      _pickHlsVariant({
     required String masterContent,
     required Uri baseUri,
     required String preferredQuality,
   }) {
     if (!masterContent.contains('#EXT-X-STREAM-INF')) return null;
     final lines = const LineSplitter().convert(masterContent);
-    final variants = <({Uri uri, int height, int bandwidth})>[];
-    final resRegex = RegExp(r'RESOLUTION=\d+x(\d+)');
+    final variants =
+        <({
+          Uri uri,
+          int height,
+          int bandwidth,
+          String? resolution,
+          String? audioGroupId,
+        })>[];
+    final resRegex = RegExp(r'RESOLUTION=(\d+x(\d+))');
     final bwRegex = RegExp(r'BANDWIDTH=(\d+)');
+    final audioRegex = RegExp(r'AUDIO="([^"]+)"');
 
     for (int i = 0; i < lines.length; i++) {
       final line = lines[i].trim();
@@ -1265,9 +1672,18 @@ class DownloadManager {
       final urlLine = lines[nextIdx].trim();
       if (urlLine.isEmpty || urlLine.startsWith('#')) continue;
 
-      final h = int.tryParse(resRegex.firstMatch(line)?.group(1) ?? '') ?? 0;
+      final resMatch = resRegex.firstMatch(line);
+      final res = resMatch?.group(1);
+      final h = int.tryParse(resMatch?.group(2) ?? '') ?? 0;
       final bw = int.tryParse(bwRegex.firstMatch(line)?.group(1) ?? '') ?? 0;
-      variants.add((uri: baseUri.resolve(urlLine), height: h, bandwidth: bw));
+      final audioGroupId = audioRegex.firstMatch(line)?.group(1);
+      variants.add((
+        uri: baseUri.resolve(urlLine),
+        height: h,
+        bandwidth: bw,
+        resolution: res,
+        audioGroupId: audioGroupId,
+      ));
     }
 
     if (variants.isEmpty) return null;
@@ -1281,15 +1697,144 @@ class DownloadManager {
       preferredQuality.replaceAll(RegExp(r'[^0-9]'), ''),
     );
     if (targetHeight == null || preferredQuality.toLowerCase() == 'auto') {
-      return variants.first.uri;
+      return variants.first;
     }
 
     // Pick closest variant at or below targetHeight, else lowest available
     for (final v in variants) {
       if (v.height > 0 && v.height <= targetHeight) {
-        return v.uri;
+        return v;
       }
     }
-    return variants.last.uri;
+    return variants.last;
+  }
+
+  List<({Uri uri, String name, String? language, bool isDefault})>
+      _pickHlsAudioTracks({
+    required String masterContent,
+    required Uri baseUri,
+    String? audioGroupId,
+    String? preferredStreamAudio,
+    String? preferredLanguage,
+    List<String>? selectedStreamAudios,
+  }) {
+    if (!masterContent.contains('#EXT-X-MEDIA')) return const [];
+    final lines = const LineSplitter().convert(masterContent);
+    final tracks =
+        <({
+          Uri uri,
+          String groupId,
+          String name,
+          String? language,
+          bool isDefault,
+          bool isAutoSelect,
+        })>[];
+
+    final typeRegex = RegExp(r'TYPE=([A-Z-]+)');
+    final groupRegex = RegExp(r'GROUP-ID="([^"]+)"');
+    final nameRegex = RegExp(r'NAME="([^"]+)"');
+    final langRegex = RegExp(r'LANGUAGE="([^"]+)"');
+    final uriRegex = RegExp(r'URI="([^"]+)"');
+
+    for (final rawLine in lines) {
+      final line = rawLine.trim();
+      if (!line.startsWith('#EXT-X-MEDIA:')) continue;
+      if (typeRegex.firstMatch(line)?.group(1) != 'AUDIO') continue;
+      final uriStr = uriRegex.firstMatch(line)?.group(1);
+      if (uriStr == null || uriStr.isEmpty) continue;
+
+      final groupId = groupRegex.firstMatch(line)?.group(1) ?? '';
+      if (audioGroupId != null && groupId != audioGroupId) continue;
+
+      final name = nameRegex.firstMatch(line)?.group(1) ?? 'Audio';
+      final lang = langRegex.firstMatch(line)?.group(1);
+      final isDefault = line.contains('DEFAULT=YES');
+      final isAutoSelect = line.contains('AUTOSELECT=YES');
+
+      tracks.add((
+        uri: baseUri.resolve(uriStr),
+        groupId: groupId,
+        name: name,
+        language: lang,
+        isDefault: isDefault,
+        isAutoSelect: isAutoSelect,
+      ));
+    }
+
+    if (tracks.isEmpty) return const [];
+
+    var filteredTracks = tracks;
+    if (selectedStreamAudios != null && selectedStreamAudios.isNotEmpty) {
+      final wanted = selectedStreamAudios
+          .map((s) => s.trim().toLowerCase())
+          .where((s) => s.isNotEmpty)
+          .toSet();
+      final matched = tracks.where((t) {
+        final n = t.name.trim().toLowerCase();
+        final l = t.language?.trim().toLowerCase();
+        return wanted.contains(n) || (l != null && wanted.contains(l));
+      }).toList();
+      if (matched.isNotEmpty) {
+        filteredTracks = matched;
+      }
+    } else if (preferredLanguage != null &&
+        preferredLanguage.trim().isNotEmpty &&
+        preferredLanguage.trim().toLowerCase() != 'default') {
+      final langPref = preferredLanguage.trim().toLowerCase();
+      final matched = tracks
+          .where(
+            (t) => SharedPreferencesService.matchesAudioTrack(
+              langPref,
+              label: t.name,
+              language: t.language,
+            ),
+          )
+          .toList();
+      if (matched.isNotEmpty) {
+        filteredTracks = matched;
+      }
+    }
+
+    final pref = preferredStreamAudio?.trim().toLowerCase();
+    var defaultIdx = -1;
+    if (pref != null && pref.isNotEmpty) {
+      defaultIdx = filteredTracks.indexWhere(
+        (t) => SharedPreferencesService.matchesAudioTrack(
+          pref,
+          label: t.name,
+          language: t.language,
+        ),
+      );
+    }
+    if (defaultIdx == -1 &&
+        preferredLanguage != null &&
+        preferredLanguage.trim().isNotEmpty &&
+        preferredLanguage.trim().toLowerCase() != 'default') {
+      final langPref = preferredLanguage.trim().toLowerCase();
+      defaultIdx = filteredTracks.indexWhere(
+        (t) => SharedPreferencesService.matchesAudioTrack(
+          langPref,
+          label: t.name,
+          language: t.language,
+        ),
+      );
+    }
+    if (defaultIdx == -1) {
+      defaultIdx = filteredTracks.indexWhere((t) => t.isDefault);
+    }
+    if (defaultIdx == -1) {
+      defaultIdx = filteredTracks.indexWhere((t) => t.isAutoSelect);
+    }
+    if (defaultIdx == -1) defaultIdx = 0;
+
+    return [
+      for (var i = 0; i < filteredTracks.length; i++)
+        (
+          uri: filteredTracks[i].uri,
+          name: filteredTracks[i].name,
+          language: filteredTracks[i].language,
+          isDefault: i == defaultIdx,
+        ),
+    ];
   }
 }

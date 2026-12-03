@@ -20,6 +20,7 @@ class _AudioSubtitleCardState extends State<AudioSubtitleCard> {
   final SharedPreferencesService _prefs = SharedPreferencesService();
 
   late String _audioTrack;
+  late String _dubLang;
   late String _subLang;
   late String _quality;
 
@@ -27,8 +28,98 @@ class _AudioSubtitleCardState extends State<AudioSubtitleCard> {
   void initState() {
     super.initState();
     _audioTrack = _prefs.defaultAudioTrack;
+    _dubLang = _prefs.preferredDubLanguage;
     _subLang = _prefs.subtitleLanguage;
     _quality = _prefs.streamingQuality;
+  }
+
+  void _showDubLanguagePicker(BuildContext context) {
+    HapticFeedback.selectionClick();
+    showOneUiBottomSheet<void>(
+      context: context,
+      isScrollControlled: false,
+      builder: (sheetContext) {
+        final cs = Theme.of(sheetContext).colorScheme;
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const OneUiDragHandle(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 6,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Preferred dub language',
+                        style: Theme.of(sheetContext).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Auto-selected when streams have multiple audio tracks',
+                        style: Theme.of(sheetContext).textTheme.bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: DubLanguage.all.length,
+                    itemBuilder: (_, index) {
+                      final lang = DubLanguage.all[index];
+                      final isSelected = lang.value == _dubLang;
+
+                      return ListTile(
+                        leading: Icon(
+                          isSelected
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          color: isSelected ? cs.primary : cs.outline,
+                          size: 22,
+                        ),
+                        title: Text(
+                          lang.label,
+                          style: TextStyle(
+                            fontWeight: isSelected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: isSelected ? cs.primary : cs.onSurface,
+                          ),
+                        ),
+                        subtitle: Text(
+                          lang.description,
+                          style: TextStyle(
+                            color: cs.onSurfaceVariant,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _dubLang = lang.value);
+                          _prefs.setPreferredDubLanguage(lang.value);
+                          Navigator.pop(sheetContext);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _showLanguagePicker(BuildContext context) {
@@ -159,6 +250,19 @@ class _AudioSubtitleCardState extends State<AudioSubtitleCard> {
                     _prefs.setDefaultAudioTrack('dub');
                   },
                 ),
+                if (_audioTrack == 'dub')
+                  OnboardingTile(
+                    icon: Icons.spatial_audio_off_rounded,
+                    color: cat.playback,
+                    title: 'Preferred dub language',
+                    subtitle: DubLanguage.format(_dubLang),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: cs.onSurfaceVariant,
+                      size: 20,
+                    ),
+                    onTap: () => _showDubLanguagePicker(context),
+                  ),
               ],
             ),
           ),

@@ -22,6 +22,8 @@ Future<bool?> showRestoreSummarySheet({
   var restProgress =
       summary.episodeProgressCount > 0 || summary.watchHistoryCount > 0;
   var restSettings = summary.settingsCount > 0;
+  var restExtensions =
+      summary.extensionsCount > 0 || summary.repositoriesCount > 0;
   var replaceMode = hideMergeOption ? true : false;
   var isRestoring = false;
 
@@ -111,6 +113,13 @@ Future<bool?> showRestoreSummarySheet({
                         label: '${summary.settingsCount} Settings',
                         color: cat.appearance,
                       ),
+                      if (summary.extensionsCount > 0 ||
+                          summary.repositoriesCount > 0)
+                        _RestoreDataChip(
+                          icon: Icons.extension_outlined,
+                          label: '${summary.extensionsCount} Extensions',
+                          color: cat.backup,
+                        ),
                     ],
                   ),
                   const SizedBox(height: 20),
@@ -164,6 +173,22 @@ Future<bool?> showRestoreSummarySheet({
                     title: 'Settings & Preferences',
                     subtitle: '${summary.settingsCount} app settings',
                     color: cat.appearance,
+                    isFirst: false,
+                    isLast: false,
+                  ),
+                  const SizedBox(height: 2),
+                  _RestoreCheckboxTile(
+                    value: restExtensions,
+                    onChanged:
+                        summary.extensionsCount > 0 ||
+                            summary.repositoriesCount > 0
+                        ? (v) =>
+                              setModalState(() => restExtensions = v ?? false)
+                        : null,
+                    title: 'Extensions & Repos',
+                    subtitle:
+                        '${summary.extensionsCount} extensions, ${summary.repositoriesCount} repositories',
+                    color: cat.accounts,
                     isFirst: false,
                     isLast: true,
                   ),
@@ -232,7 +257,10 @@ Future<bool?> showRestoreSummarySheet({
                   FilledButton(
                     onPressed:
                         isRestoring ||
-                            (!restLibrary && !restProgress && !restSettings)
+                            (!restLibrary &&
+                                !restProgress &&
+                                !restSettings &&
+                                !restExtensions)
                         ? null
                         : () async {
                             setModalState(() => isRestoring = true);
@@ -242,6 +270,7 @@ Future<bool?> showRestoreSummarySheet({
                                 restoreLibrary: restLibrary,
                                 restoreProgress: restProgress,
                                 restoreSettings: restSettings,
+                                restoreExtensions: restExtensions,
                                 replaceExisting: replaceMode,
                                 context: context,
                               );

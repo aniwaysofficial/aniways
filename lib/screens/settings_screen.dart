@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:aniways/core/widgets/app_logo.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:aniways/core/constants.dart';
 import 'package:aniways/core/responsive.dart';
@@ -14,12 +15,12 @@ import 'package:aniways/core/update/update_service.dart';
 import 'package:aniways/core/widgets/aniways_snackbar.dart';
 import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 import 'package:aniways/core/widgets/one_ui_scroll_view.dart';
-import 'package:aniways/core/widgets/update_bottom_sheet.dart';
 import 'package:aniways/navigation/main_navigation.dart'
     show navBarClearance, pushFullScreen;
 import 'package:aniways/providers/theme_provider.dart';
 import 'package:aniways/screens/settings/appearance_screen.dart';
 import 'package:aniways/screens/settings/backup_restore_screen.dart';
+import 'package:aniways/screens/settings/changelog_screen.dart';
 import 'package:aniways/screens/settings/content_preferences_screen.dart';
 import 'package:aniways/screens/settings/extensions/extensions_screen.dart';
 import 'package:aniways/screens/settings/favorite_anime_picks_screen.dart';
@@ -28,6 +29,7 @@ import 'package:aniways/screens/downloads/downloads_screen.dart';
 import 'package:aniways/screens/settings/playback_preferences_screen.dart';
 import 'package:aniways/screens/settings/settings_components.dart';
 import 'package:aniways/screens/settings/storage_data_screen.dart';
+import 'package:aniways/screens/settings/widgets/support_sheet.dart';
 import 'package:aniways/screens/stats/watch_stats_screen.dart';
 
 /// Width of the settings list when the screen is split in two.
@@ -46,6 +48,7 @@ enum _Detail {
   storageData,
   extensions,
   animePicks,
+  changelog,
 }
 
 /// Settings screen.
@@ -174,6 +177,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           pushFullScreen(context, const FavoriteAnimePicksScreen());
         }
       },
+      onOpenChangelog: () {
+        if (wide) {
+          setState(() => _detail = _Detail.changelog);
+        } else {
+          pushFullScreen(context, const ChangelogScreen());
+        }
+      },
     );
 
     if (!wide) return Scaffold(body: list);
@@ -207,6 +217,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _Detail.animePicks => const FavoriteAnimePicksScreen(
                 embedded: true,
               ),
+              _Detail.changelog => const ChangelogScreen(embedded: true),
             },
           ),
         ],
@@ -229,6 +240,7 @@ class _SettingsList extends StatelessWidget {
     required this.onOpenStorageData,
     required this.onOpenExtensions,
     required this.onOpenAnimePicks,
+    required this.onOpenChangelog,
   });
 
   /// Which row is highlighted (null on phones).
@@ -243,6 +255,7 @@ class _SettingsList extends StatelessWidget {
   final VoidCallback onOpenStorageData;
   final VoidCallback onOpenExtensions;
   final VoidCallback onOpenAnimePicks;
+  final VoidCallback onOpenChangelog;
 
   @override
   Widget build(BuildContext context) {
@@ -442,18 +455,19 @@ class _SettingsList extends StatelessWidget {
                   color: cs.primary,
                   title: availableUpdate != null
                       ? 'Update available'
-                      : 'Check for updates',
+                      : 'Updates',
                   subtitle: availableUpdate != null
-                      ? 'v${availableUpdate.version} available · Tap to update'
-                      : 'v${AppInfoService.instance.version} · Tap to check',
-                  onTap: () {
-                    if (availableUpdate != null) {
-                      HapticFeedback.lightImpact();
-                      UpdateBottomSheet.show(context, availableUpdate);
-                    } else {
-                      _checkForUpdates(context);
-                    }
-                  },
+                      ? 'v${availableUpdate.version} available · Tap to view'
+                      : 'v${AppInfoService.instance.version} · Check for updates & changelog',
+                  selected: selected == _Detail.changelog,
+                  onTap: onOpenChangelog,
+                ),
+                _Item(
+                  icon: Icons.favorite_rounded,
+                  color: const Color(0xFFFF5E5B),
+                  title: 'Support ${AppConstants.appName}',
+                  subtitle: 'Donate via Ko-fi or UPI',
+                  onTap: () => showSupportSheet(context),
                 ),
                 _Item(
                   icon: Icons.info_outline_rounded,
@@ -469,31 +483,6 @@ class _SettingsList extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  Future<void> _checkForUpdates(BuildContext context) async {
-    HapticFeedback.lightImpact();
-    AniwaysSnackBar.info(
-      context,
-      message: 'Checking for updates...',
-      icon: Icons.sync_rounded,
-      duration: const Duration(seconds: 2),
-    );
-
-    final res = await UpdateService.instance.checkForUpdate(isManual: true);
-    if (!context.mounted) return;
-
-    if (res.hasUpdate && res.release != null) {
-      UpdateBottomSheet.show(context, res.release!);
-    } else if (res.errorMessage != null) {
-      AniwaysSnackBar.error(context, message: res.errorMessage!);
-    } else {
-      AniwaysSnackBar.success(
-        context,
-        message:
-            '${AppConstants.appName} is up to date (v${AppInfoService.instance.version})',
-      );
-    }
   }
 }
 
@@ -841,6 +830,12 @@ class _AboutSheet extends StatelessWidget {
   /// the sheet has been dismissed.
   final BuildContext parentContext;
 
+  Future<void> _openExternalUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -856,17 +851,31 @@ class _AboutSheet extends StatelessWidget {
             const SizedBox(height: 12),
 
             // Two quick-facts tiles side by side.
-            const IntrinsicHeight(
+            IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: _VersionTile()),
-                  SizedBox(width: 12),
+                  const Expanded(child: _VersionTile()),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: _StatTile(
-                      icon: Icons.flutter_dash_rounded,
-                      label: 'Built with',
-                      value: 'Flutter',
+                      icon: Icons.description_outlined,
+                      label: 'GPL-3.0',
+                      value: 'Licenses',
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      onTap: () {
+                        Navigator.pop(context);
+                        showLicensePage(
+                          context: parentContext,
+                          applicationName: AppConstants.appName,
+                          applicationVersion: AppInfoService.instance.version,
+                          useRootNavigator: true,
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -876,29 +885,41 @@ class _AboutSheet extends StatelessWidget {
 
             // Grouped list, same corner language as the settings screen.
             _AboutRow(
+              icon: Icons.code_rounded,
+              color: cs.primary,
+              title: 'GitHub',
+              subtitle: AppConstants.githubRepo,
+              position: _RowPosition.top,
+              trailing: Icon(
+                Icons.open_in_new_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant,
+              ),
+              onTap: () => _openExternalUrl(AppConstants.githubUrl),
+            ),
+            _AboutRow(
+              icon: Icons.public_rounded,
+              leadingIcon: AppLogo(
+                size: 22,
+                color: cs.secondary,
+                monochrome: true,
+              ),
+              color: cs.secondary,
+              title: 'Website',
+              subtitle: AppConstants.websiteUrl,
+              position: _RowPosition.middle,
+              trailing: Icon(
+                Icons.open_in_new_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant,
+              ),
+              onTap: () => _openExternalUrl(AppConstants.websiteUrl),
+            ),
+            _AboutRow(
               icon: Icons.groups_rounded,
               color: cs.tertiary,
               title: 'Design & Engineering',
               subtitle: 'Aniways Team',
-              position: _RowPosition.top,
-            ),
-            _AboutRow(
-              icon: Icons.description_outlined,
-              color: cs.secondary,
-              title: 'Open source licenses',
-              subtitle: 'Libraries used in this app',
-              trailing: Icon(
-                Icons.chevron_right_rounded,
-                color: cs.onSurfaceVariant,
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                showLicensePage(
-                  context: parentContext,
-                  applicationName: AppConstants.appName,
-                  applicationVersion: AppInfoService.instance.version,
-                );
-              },
               position: _RowPosition.bottom,
             ),
             const SizedBox(height: 24),
@@ -1173,7 +1194,7 @@ class _VersionTileState extends State<_VersionTile> {
   }
 }
 
-enum _RowPosition { top, bottom }
+enum _RowPosition { top, middle, bottom }
 
 /// A list row with a tinted icon, title and subtitle. Big radius on the
 /// group's outer corners, small where rows meet (matches the settings list).
@@ -1184,6 +1205,7 @@ class _AboutRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.position,
+    this.leadingIcon,
     this.trailing,
     this.onTap,
   });
@@ -1192,6 +1214,7 @@ class _AboutRow extends StatelessWidget {
   final Color color;
   final String title;
   final String subtitle;
+  final Widget? leadingIcon;
   final Widget? trailing;
   final VoidCallback? onTap;
   final _RowPosition position;
@@ -1228,7 +1251,7 @@ class _AboutRow extends StatelessWidget {
                     color: color.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(icon, size: 22, color: color),
+                  child: leadingIcon ?? Icon(icon, size: 22, color: color),
                 ),
                 const SizedBox(width: 14),
                 Expanded(

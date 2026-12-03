@@ -91,8 +91,9 @@ class CoverPaletteBuilder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final themeProvider = context.watch<ThemeProvider?>();
-    final useCoverColor = themeProvider?.useCoverColorAccent ?? true;
+    final useCoverColor = context.select<ThemeProvider?, bool>(
+      (p) => p?.useCoverColorAccent ?? true,
+    );
 
     final primary = Theme.of(context).colorScheme.primary;
     final effectiveBaseColor = useCoverColor ? fallback : primary;

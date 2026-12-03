@@ -51,7 +51,7 @@ class NotificationService {
     if (_initialized) return;
 
     const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
+      '@drawable/ic_launcher_monochrome',
     );
     const initSettings = InitializationSettings(android: androidSettings);
 
@@ -269,7 +269,7 @@ class NotificationService {
       priority: Priority.high,
       groupKey: episodeGroupKey,
       groupAlertBehavior: GroupAlertBehavior.children,
-      icon: '@mipmap/ic_launcher',
+      icon: '@drawable/ic_launcher_monochrome',
       largeIcon: posterPath != null ? FilePathAndroidBitmap(posterPath) : null,
       styleInformation: bigTextStyle,
       category: AndroidNotificationCategory.status,
@@ -318,7 +318,7 @@ class NotificationService {
       maxProgress: 100,
       progress: clamped,
       silent: true,
-      icon: '@mipmap/ic_launcher',
+      icon: '@drawable/ic_launcher_monochrome',
       category: AndroidNotificationCategory.progress,
     );
 
@@ -352,7 +352,7 @@ class NotificationService {
       importance: Importance.defaultImportance,
       priority: Priority.defaultPriority,
       autoCancel: true,
-      icon: '@mipmap/ic_launcher',
+      icon: '@drawable/ic_launcher_monochrome',
       category: AndroidNotificationCategory.status,
     );
 
@@ -383,7 +383,7 @@ class NotificationService {
       importance: Importance.defaultImportance,
       priority: Priority.defaultPriority,
       autoCancel: true,
-      icon: '@mipmap/ic_launcher',
+      icon: '@drawable/ic_launcher_monochrome',
       category: AndroidNotificationCategory.error,
     );
 
@@ -440,7 +440,7 @@ class NotificationService {
       channelDescription: channelDesc,
       importance: Importance.high,
       priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
+      icon: '@drawable/ic_launcher_monochrome',
       styleInformation: bigTextStyle,
       category: AndroidNotificationCategory.status,
     );
@@ -491,7 +491,7 @@ class NotificationService {
         groupKey: episodeGroupKey,
         setAsGroupSummary: true,
         groupAlertBehavior: GroupAlertBehavior.children,
-        icon: '@mipmap/ic_launcher',
+        icon: '@drawable/ic_launcher_monochrome',
       );
 
       await _notifications.show(

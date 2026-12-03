@@ -36,6 +36,8 @@ class UpdateService {
 
   AppRelease? _cachedRelease;
   AppRelease? get cachedRelease => _cachedRelease;
+  List<AppRelease>? _cachedReleases;
+  List<AppRelease>? get cachedReleases => _cachedReleases;
   Future<UpdateCheckResult>? _inFlightCheck;
 
   /// Holds the latest available update when a newer release is detected.
@@ -45,7 +47,7 @@ class UpdateService {
   /// Checks if the 12-hour cooldown period has elapsed since the last automatic check.
   /// Always returns false in debug mode so auto-update checks never run during development.
   Future<bool> shouldAutoCheck() async {
-    if (kDebugMode) return false;
+    if (kDebugMode || kProfileMode) return false;
     try {
       final prefs = await SharedPreferences.getInstance();
       final lastMs = prefs.getInt(_prefLastCheckTime);
@@ -149,6 +151,30 @@ class UpdateService {
         errorMessage: 'Unable to check for updates: $e',
       );
     }
+  }
+
+  /// Fetches recent GitHub releases for the in-app changelog viewer.
+  /// Caches results in memory unless [forceRefresh] is `true`.
+  Future<List<AppRelease>> fetchReleases({
+    int perPage = 15,
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _cachedReleases != null) {
+      return _cachedReleases!;
+    }
+    final url =
+        'https://api.github.com/repos/${AppConstants.githubRepo}/releases?per_page=$perPage';
+    final response = await _dio.get<List<dynamic>>(url);
+    if (response.statusCode != 200 || response.data == null) {
+      throw Exception('Failed to load release history.');
+    }
+    final releases = response.data!
+        .whereType<Map<String, dynamic>>()
+        .map(AppRelease.fromJson)
+        .where((r) => r.version.isNotEmpty)
+        .toList(growable: false);
+    _cachedReleases = releases;
+    return releases;
   }
 
   /// Returns the target updates directory in the app's local cache.

@@ -620,9 +620,115 @@ class _WatchSettingsSheetState extends State<WatchSettingsSheet> {
   Widget _buildAudioSection(WatchProvider wp, ColorScheme cs) {
     final subAvailable = wp.canSwitchToSub;
     final dubAvailable = wp.canSwitchToDub;
+    final embeddedTracks = wp.availableEmbeddedAudioTracks;
+    final activeEmbedded = wp.selectedEmbeddedAudioTrack;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (embeddedTracks.length > 1) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              'STREAM AUDIO (${embeddedTracks.length})',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Material(
+            color: cs.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.2)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (int i = 0; i < embeddedTracks.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      color: cs.outlineVariant.withValues(alpha: 0.15),
+                    ),
+                  Builder(
+                    builder: (context) {
+                      final track = embeddedTracks[i];
+                      final isSelected = activeEmbedded != null &&
+                          ((activeEmbedded.id != null &&
+                                  activeEmbedded.id == track.id) ||
+                              (activeEmbedded.label == track.label &&
+                                  activeEmbedded.language == track.language));
+                      final title = (track.label?.trim().isNotEmpty == true)
+                          ? track.label!.trim()
+                          : (track.language?.trim().isNotEmpty == true
+                                ? track.language!.trim().toUpperCase()
+                                : 'Track ${i + 1}');
+                      final langCode = track.language?.trim();
+                      return ListTile(
+                        onTap: isSelected
+                            ? null
+                            : () {
+                                HapticFeedback.selectionClick();
+                                Navigator.of(context).pop();
+                                wp.setEmbeddedAudioTrack(track);
+                              },
+                        leading: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? widget.accent.withValues(alpha: 0.18)
+                                : cs.surfaceContainerHighest,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.audiotrack_rounded,
+                            size: 18,
+                            color: isSelected
+                                ? widget.accent
+                                : cs.onSurfaceVariant,
+                          ),
+                        ),
+                        title: Text(
+                          title,
+                          style: TextStyle(
+                            fontWeight: isSelected
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            color: isSelected ? widget.accent : cs.onSurface,
+                          ),
+                        ),
+                        subtitle:
+                            langCode != null &&
+                                langCode.isNotEmpty &&
+                                langCode.toLowerCase() != title.toLowerCase()
+                            ? Text(
+                                langCode.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              )
+                            : null,
+                        trailing: isSelected
+                            ? Icon(
+                                Icons.check_circle_rounded,
+                                color: widget.accent,
+                                size: 20,
+                              )
+                            : null,
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 8),
           child: Text(

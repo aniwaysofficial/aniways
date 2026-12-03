@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 
 import 'package:aniways/core/database/repositories/collection_repository.dart';
+import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/theme/cover_palette.dart';
@@ -38,13 +39,102 @@ BorderRadius groupedTileRadius({required bool isFirst, required bool isLast}) {
 /// Height of the title + subtitle block under a poster, including the gap
 /// above it. Scales with the user's font size so fixed-height rows and grids
 /// never overflow.
-double animeCardTextHeight(BuildContext context) {
+double animeCardTextHeight(
+  BuildContext context, {
+  bool showTitle = true,
+  bool showSubtitle = true,
+  AnimeGridCardStyle cardStyle = AnimeGridCardStyle.classic,
+  bool compact = false,
+}) {
+  if (cardStyle == AnimeGridCardStyle.overlay) return 0;
+  if (!showTitle && !showSubtitle) return 0;
   final scaler = MediaQuery.textScalerOf(context);
-  return 8 +
-      scaler.scale(_titleFont) * _lineHeight * 2 +
-      3 +
-      scaler.scale(_subtitleFont) * _lineHeight +
-      2;
+  final titleFont = compact ? 12.0 : _titleFont;
+  final subtitleFont = compact ? 10.5 : _subtitleFont;
+  final topGap = compact ? 6.0 : 8.0;
+  final midGap = compact ? 2.0 : 3.0;
+  const bottomPad = 2.0;
+
+  var height = topGap + bottomPad;
+  if (showTitle) {
+    height += scaler.scale(titleFont) * _lineHeight * 2;
+  }
+  if (showTitle && showSubtitle) {
+    height += midGap;
+  }
+  if (showSubtitle) {
+    height += scaler.scale(subtitleFont) * _lineHeight;
+  }
+  return height;
+}
+
+/// Layout metrics for an anime poster grid given [inset] and [config].
+({
+  int columns,
+  double cardWidth,
+  double cellHeight,
+  double crossSpacing,
+  double mainSpacing,
+})
+animeGridMetrics(
+  BuildContext context,
+  double inset, {
+  AnimeGridConfig? config,
+}) {
+  final resolved =
+      config ?? SharedPreferencesService().gridLayoutNotifier.value;
+  final gridWidth = context.contentWidth - inset * 2;
+  final isCompactDensity = resolved.density == AnimeGridDensity.compact;
+  final (
+    int compactColumns,
+    double minTileWidth,
+    double crossSpacing,
+    double mainSpacing,
+  ) = switch (resolved.density) {
+    AnimeGridDensity.comfortable => (2, 170.0, 12.0, 18.0),
+    AnimeGridDensity.compact => (3, 120.0, 10.0, 14.0),
+  };
+
+  final columns = context.layoutSize.isCompact
+      ? compactColumns
+      : gridColumns(
+          gridWidth,
+          minTileWidth: minTileWidth,
+          maxColumns: 9,
+          spacing: crossSpacing,
+        );
+  final cardWidth = (gridWidth - crossSpacing * (columns - 1)) / columns;
+  final textHeight = animeCardTextHeight(
+    context,
+    showTitle: resolved.showTitle,
+    showSubtitle: resolved.showSubtitle,
+    cardStyle: resolved.effectiveCardStyle,
+    compact: isCompactDensity,
+  );
+  final cellHeight = cardWidth / kPosterAspect + textHeight;
+  return (
+    columns: columns,
+    cardWidth: cardWidth,
+    cellHeight: cellHeight,
+    crossSpacing: crossSpacing,
+    mainSpacing: mainSpacing,
+  );
+}
+
+/// Builds a [SliverGridDelegate] for anime poster grids using the user's
+/// configured [AnimeGridConfig] (or [config] when previewing).
+SliverGridDelegate buildAnimeGridDelegate(
+  BuildContext context,
+  double inset, {
+  AnimeGridConfig? config,
+}) {
+  final m = animeGridMetrics(context, inset, config: config);
+  return SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: m.columns,
+    mainAxisSpacing: m.mainSpacing,
+    crossAxisSpacing: m.crossSpacing,
+    childAspectRatio: m.cardWidth / m.cellHeight,
+  );
 }
 
 void openAnime(BuildContext context, AnimeMedia anime, {String? heroTag}) {
@@ -151,10 +241,11 @@ class AnimeImage extends StatelessWidget {
 
 /// Dark pill with a star, readable on top of any image.
 class ScoreBadge extends StatelessWidget {
-  const ScoreBadge(this.score, {super.key, this.tint});
+  const ScoreBadge(this.score, {super.key, this.tint, this.compact = false});
 
   final String score;
   final Color? tint;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -164,21 +255,30 @@ class ScoreBadge extends StatelessWidget {
         : Color.alphaBlend(tint!.withValues(alpha: 0.30), base);
 
     return Container(
-      padding: const EdgeInsets.only(top: 3, bottom: 3, left: 3, right: 6),
+      padding: EdgeInsets.only(
+        top: compact ? 2 : 3,
+        bottom: compact ? 2 : 3,
+        left: compact ? 3 : 3,
+        right: compact ? 5 : 6,
+      ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(compact ? 8 : 10),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.star_rounded, size: 13, color: _starColor),
-          const SizedBox(width: 3),
+          Icon(
+            Icons.star_rounded,
+            size: compact ? 11 : 13,
+            color: _starColor,
+          ),
+          SizedBox(width: compact ? 2 : 3),
           Text(
             score,
-            style: const TextStyle(
+            style: TextStyle(
               color: Colors.white,
-              fontSize: 11.5,
+              fontSize: compact ? 10.0 : 11.5,
               fontWeight: FontWeight.w700,
               height: 1.1,
             ),
@@ -196,11 +296,13 @@ class StatusBadge extends StatelessWidget {
     required this.status,
     required this.label,
     this.tint,
+    this.compact = false,
   });
 
   final String? status;
   final String label;
   final Color? tint;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -219,27 +321,30 @@ class StatusBadge extends StatelessWidget {
         : Color.alphaBlend(tint!.withValues(alpha: 0.30), base);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 5 : 6,
+        vertical: compact ? 2 : 3,
+      ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(compact ? 8 : 10),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 5,
-            height: 5,
+            width: compact ? 4.5 : 5,
+            height: compact ? 4.5 : 5,
             decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 4),
+          SizedBox(width: compact ? 3 : 4),
           Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: dotColor,
-              fontSize: 10.5,
+              fontSize: compact ? 9.5 : 10.5,
               fontWeight: FontWeight.w700,
               height: 1.1,
             ),
@@ -265,14 +370,26 @@ class AnimeCard extends StatelessWidget {
     this.width,
     this.heroTag,
     this.heroPrefix,
+    this.onTap,
     this.onLongPress,
+    this.showScoreBadge = true,
+    this.showTitle = true,
+    this.showSubtitle = true,
+    this.cardStyle = AnimeGridCardStyle.classic,
+    this.compact = false,
   });
 
   final AnimeMedia anime;
   final double? width;
   final String? heroTag;
   final String? heroPrefix;
+  final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final bool showScoreBadge;
+  final bool showTitle;
+  final bool showSubtitle;
+  final AnimeGridCardStyle cardStyle;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -280,6 +397,13 @@ class AnimeCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final scaler = MediaQuery.textScalerOf(context);
     final score = anime.scoreLabel;
+    final hasStatus = anime.statusLabel != null && !anime.isCompleted;
+    final posterRadius = compact ? 14.0 : kPosterRadius;
+    final titleFont = compact ? 12.0 : _titleFont;
+    final subtitleFont = compact ? 10.5 : _subtitleFont;
+    final topGap = compact ? 6.0 : 8.0;
+    final midGap = compact ? 2.0 : 3.0;
+    final isOverlay = !compact && cardStyle == AnimeGridCardStyle.overlay;
     final effectiveTag =
         heroTag ??
         (heroPrefix != null
@@ -289,219 +413,320 @@ class AnimeCard extends StatelessWidget {
     // Instant colour from AniList; upgraded when the palette is ready.
     final fallback = anime.coverColor == null
         ? (anime.genres.isNotEmpty
-            ? genreColor(anime.genres.first)
-            : cs.primary)
+              ? genreColor(anime.genres.first)
+              : cs.primary)
         : Color(anime.coverColor!);
 
-    return RepaintBoundary(
-      child: GestureDetector(
-        onTap: () => openAnime(context, anime, heroTag: effectiveTag),
-        onLongPress:
-            onLongPress ?? () => showContextualAnimePreview(context, anime, heroTag: effectiveTag),
-        child: SizedBox(
-          width: width,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CoverPaletteBuilder(
-                url: anime.coverUrl,
-                fallback: fallback,
-                builder: (context, accent, palette) {
-                  // Keep the glow visible on very dark covers.
-                  final glow = HSLColor.fromColor(accent)
-                      .withLightness(
-                        HSLColor.fromColor(accent).lightness.clamp(0.4, 0.65),
-                      )
-                      .toColor();
+    final adultBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFDC2626),
+        borderRadius: BorderRadius.circular(6),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 4,
+            offset: const Offset(0, 1.5),
+          ),
+        ],
+      ),
+      child: const Text(
+        '18+',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.2,
+          height: 1.1,
+        ),
+      ),
+    );
 
-                  return Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(kPosterRadius),
-                      boxShadow: [
-                        BoxShadow(
-                          color: glow.withValues(alpha: 0.35),
-                          blurRadius: 12,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
-                    ),
-                    child: AspectRatio(
-                      aspectRatio: kPosterAspect,
-                      child: Hero(
-                        tag: effectiveTag,
-                        transitionOnUserGestures: true,
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(kPosterRadius),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                AnimeImage(
-                                  anime.coverUrl,
-                                  tint: anime.coverColor,
-                                  cacheWidth: width != null ? (width! * 2.2).round() : 350,
-                                ),
-                                ValueListenableBuilder<Set<int>>(
-                                  valueListenable: CollectionRepository.instance.favoritesNotifier,
-                                  builder: (context, favs, _) {
-                                    if (!favs.contains(anime.id)) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return Positioned(
-                                      top: 6,
-                                      left: 6,
-                                      child: Container(
-                                        width: 24,
-                                        height: 24,
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.60),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Colors.white.withValues(alpha: 0.22),
-                                            width: 0.8,
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.35),
-                                              blurRadius: 4,
-                                              offset: const Offset(0, 1.5),
-                                            ),
-                                          ],
-                                        ),
-                                        child: const Center(
-                                          child: Icon(
-                                            Icons.favorite_rounded,
-                                            size: 13.5,
-                                            color: Colors.redAccent,
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                                if (score != null)
-                                  Positioned(
-                                    left: 6,
-                                    bottom: 6,
-                                    child: ScoreBadge(score, tint: accent),
-                                  ),
-                                if (anime.statusLabel != null &&
-                                    !anime.isCompleted)
-                                  Positioned(
-                                    right: 6,
-                                    bottom: 6,
-                                    child: StatusBadge(
-                                      status: anime.status,
-                                      label: anime.statusLabel!,
-                                      tint: accent,
-                                    ),
-                                  ),
-                                if (anime.isAdult &&
-                                    SharedPreferencesService().blurAdultCovers)
-                                  Positioned.fill(
-                                    child: ClipRRect(
-                                      borderRadius:
-                                          BorderRadius.circular(kPosterRadius),
-                                      child: Container(
-                                        color: Colors.black
-                                            .withValues(alpha: 0.85),
-                                        alignment: Alignment.center,
-                                        child: Container(
-                                          width: 32,
-                                          height: 32,
-                                          decoration: BoxDecoration(
-                                            color: Colors.black
-                                                .withValues(alpha: 0.55),
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: Colors.white
-                                                  .withValues(alpha: 0.22),
-                                              width: 0.8,
-                                            ),
-                                          ),
-                                          child: const Icon(
-                                            Icons.visibility_off_rounded,
-                                            size: 16,
-                                            color: Colors.white70,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (anime.isAdult)
-                                Positioned(
-                                  top: 6,
-                                  right: 6,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5.5,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFDC2626),
-                                      borderRadius: BorderRadius.circular(6),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.45),
-                                          blurRadius: 4,
-                                          offset: const Offset(0, 1.5),
-                                        ),
-                                      ],
-                                    ),
-                                    child: const Text(
-                                      '18+',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.2,
-                                        height: 1.1,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
+    final belowPosterText = (!isOverlay && (showTitle || showSubtitle))
+        ? Padding(
+            padding: EdgeInsets.only(top: topGap),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showTitle)
+                  SizedBox(
+                    height: scaler.scale(titleFont) * _lineHeight * 2,
+                    child: Text(
+                      anime.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: titleFont,
+                        fontWeight: FontWeight.w600,
+                        height: _lineHeight,
                       ),
                     ),
                   ),
-                );
-              },
+                if (showTitle && showSubtitle) SizedBox(height: midGap),
+                if (showSubtitle)
+                  Text(
+                    anime.cardSubtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: subtitleFont,
+                      height: _lineHeight,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: scaler.scale(_titleFont) * _lineHeight * 2,
-              child: Text(
-                anime.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontSize: _titleFont,
-                  fontWeight: FontWeight.w600,
-                  height: _lineHeight,
+          )
+        : null;
+
+    final cardBody = CoverPaletteBuilder(
+      url: anime.coverUrl,
+      fallback: fallback,
+      builder: (context, accent, palette) {
+        // Keep the glow visible on very dark covers.
+        final glow = HSLColor.fromColor(accent)
+            .withLightness(
+              HSLColor.fromColor(accent).lightness.clamp(0.4, 0.65),
+            )
+            .toColor();
+
+        final posterClipRadius = BorderRadius.circular(posterRadius);
+
+        final posterBox = Container(
+          decoration: BoxDecoration(
+            borderRadius: posterClipRadius,
+            boxShadow: [
+              BoxShadow(
+                color: glow.withValues(alpha: 0.35),
+                blurRadius: 12,
+                offset: const Offset(0, 5),
+              ),
+            ],
+          ),
+          child: AspectRatio(
+            aspectRatio: kPosterAspect,
+            child: Hero(
+              tag: effectiveTag,
+              transitionOnUserGestures: true,
+              child: Material(
+                type: MaterialType.transparency,
+                child: ClipRRect(
+                  borderRadius: posterClipRadius,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AnimeImage(
+                        anime.coverUrl,
+                        tint: anime.coverColor,
+                        cacheWidth: width != null
+                            ? (width! * 2.2).round()
+                            : (compact ? 260 : 350),
+                      ),
+                      ValueListenableBuilder<Set<int>>(
+                        valueListenable:
+                            CollectionRepository.instance.favoritesNotifier,
+                        builder: (context, favs, _) {
+                          if (!favs.contains(anime.id)) {
+                            return const SizedBox.shrink();
+                          }
+                          return Positioned(
+                            top: 6,
+                            left: 6,
+                            child: Container(
+                              width: compact ? 20 : 24,
+                              height: compact ? 20 : 24,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.60),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                  width: 0.8,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.35),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1.5),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.favorite_rounded,
+                                  size: compact ? 11.5 : 13.5,
+                                  color: Colors.redAccent,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      if (isOverlay) ...[
+                        if ((showScoreBadge && score != null) || anime.isAdult)
+                          Positioned(
+                            top: 6,
+                            right: 6,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (showScoreBadge && score != null)
+                                  ScoreBadge(
+                                    score,
+                                    tint: accent,
+                                    compact: compact,
+                                  ),
+                                if (showScoreBadge &&
+                                    score != null &&
+                                    anime.isAdult)
+                                  const SizedBox(width: 4),
+                                if (anime.isAdult) adultBadge,
+                              ],
+                            ),
+                          ),
+                        if (hasStatus || showTitle || showSubtitle)
+                          Positioned.fill(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  stops: const [0.42, 0.72, 1.0],
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black.withValues(alpha: 0.42),
+                                    Colors.black.withValues(alpha: 0.88),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (hasStatus || showTitle || showSubtitle)
+                          Positioned(
+                            left: 9,
+                            right: 9,
+                            bottom: 9,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (hasStatus) ...[
+                                  StatusBadge(
+                                    status: anime.status,
+                                    label: anime.statusLabel!,
+                                    tint: accent,
+                                  ),
+                                  if (showTitle || showSubtitle)
+                                    const SizedBox(height: 5),
+                                ],
+                                if (showTitle)
+                                  Text(
+                                    anime.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: Colors.white,
+                                      fontSize: titleFont,
+                                      fontWeight: FontWeight.w700,
+                                      height: _lineHeight,
+                                    ),
+                                  ),
+                                if (showTitle && showSubtitle)
+                                  SizedBox(height: midGap),
+                                if (showSubtitle)
+                                  Text(
+                                    anime.cardSubtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: Colors.white70,
+                                      fontSize: subtitleFont,
+                                      height: _lineHeight,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ] else ...[
+                        if (showScoreBadge && score != null)
+                          Positioned(
+                            left: 6,
+                            bottom: 6,
+                            child: ScoreBadge(
+                              score,
+                              tint: accent,
+                              compact: compact,
+                            ),
+                          ),
+                        if (hasStatus)
+                          Positioned(
+                            top: compact ? (anime.isAdult ? 26 : 6) : null,
+                            bottom: compact ? null : 6,
+                            right: 6,
+                            child: StatusBadge(
+                              status: anime.status,
+                              label: anime.statusLabel!,
+                              tint: accent,
+                              compact: compact,
+                            ),
+                          ),
+                        if (anime.isAdult)
+                          Positioned(top: 6, right: 6, child: adultBadge),
+                      ],
+                      if (anime.isAdult &&
+                          SharedPreferencesService().blurAdultCovers)
+                        Positioned.fill(
+                          child: Container(
+                            color: Colors.black.withValues(alpha: 0.85),
+                            alignment: Alignment.center,
+                            child: Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.visibility_off_rounded,
+                                size: 16,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-            const SizedBox(height: 3),
-            Text(
-              anime.cardSubtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: _subtitleFont,
-                height: _lineHeight,
-                color: cs.onSurfaceVariant,
-              ),
+          ),
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [posterBox, ?belowPosterText],
+        );
+      },
+    );
+
+    return RepaintBoundary(
+      child: GestureDetector(
+        onTap: onTap ?? () => openAnime(context, anime, heroTag: effectiveTag),
+        onLongPress:
+            onLongPress ??
+            () => showContextualAnimePreview(
+              context,
+              anime,
+              heroTag: effectiveTag,
             ),
-          ],
-        ),
+        child: SizedBox(width: width, child: cardBody),
       ),
-    ),
-  );
+    );
   }
 }
 
@@ -535,15 +760,17 @@ class AnimeListTile extends StatelessWidget {
     final genres = anime.genres.take(3).join(' · ');
     final tileHeroTag = 'list-tile-${anime.id}-$rank';
 
-    return Material(
-      color: cs.surfaceContainerHigh,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: groupedTileRadius(isFirst: isFirst, isLast: isLast),
-      ),
+    return RepaintBoundary(
+      child: Material(
+        color: cs.surfaceContainerHigh,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: groupedTileRadius(isFirst: isFirst, isLast: isLast),
+        ),
       child: InkWell(
         onTap: () => openAnime(context, anime, heroTag: tileHeroTag),
-        onLongPress: () => showContextualAnimePreview(context, anime, heroTag: tileHeroTag),
+        onLongPress: () =>
+            showContextualAnimePreview(context, anime, heroTag: tileHeroTag),
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Row(
@@ -570,18 +797,15 @@ class AnimeListTile extends StatelessWidget {
                             if (anime.isAdult &&
                                 SharedPreferencesService().blurAdultCovers)
                               Positioned.fill(
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: Container(
-                                    color: isDark
-                                        ? const Color(0xEE141416)
-                                        : const Color(0xEEE8E8ED),
-                                    alignment: Alignment.center,
-                                    child: const Icon(
-                                      Icons.visibility_off_outlined,
-                                      size: 22,
-                                      color: Colors.white70,
-                                    ),
+                                child: Container(
+                                  color: isDark
+                                      ? const Color(0xEE141416)
+                                      : const Color(0xEEE8E8ED),
+                                  alignment: Alignment.center,
+                                  child: const Icon(
+                                    Icons.visibility_off_outlined,
+                                    size: 22,
+                                    color: Colors.white70,
                                   ),
                                 ),
                               ),
@@ -616,35 +840,35 @@ class AnimeListTile extends StatelessWidget {
                               left: 0,
                               top: 0,
                               child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cs.primary,
-                              borderRadius: const BorderRadius.only(
-                                bottomRight: Radius.circular(10),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cs.primary,
+                                  borderRadius: const BorderRadius.only(
+                                    bottomRight: Radius.circular(10),
+                                  ),
+                                ),
+                                child: Text(
+                                  '#$rank',
+                                  style: TextStyle(
+                                    color: cs.onPrimary,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.1,
+                                  ),
+                                ),
                               ),
                             ),
-                            child: Text(
-                              '#$rank',
-                              style: TextStyle(
-                                color: cs.onPrimary,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                height: 1.1,
-                              ),
-                            ),
-                          ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 14),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -715,6 +939,7 @@ class AnimeListTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

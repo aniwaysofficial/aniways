@@ -70,14 +70,20 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     final prefs = SharedPreferencesService();
     showOneUiBottomSheet<void>(
       context: context,
+      useRootNavigator: false,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
             final cs = Theme.of(ctx).colorScheme;
-            final quality = prefs.downloadQuality;
-            final qualityOption = PlaybackQuality.all.firstWhere(
+            final downloadQualities = PlaybackQuality.all
+                .where((q) => q.value != 'auto')
+                .toList();
+            final quality = prefs.downloadQuality == 'auto'
+                ? '1080p'
+                : prefs.downloadQuality;
+            final qualityOption = downloadQualities.firstWhere(
               (q) => q.value == quality,
-              orElse: () => PlaybackQuality.all[1],
+              orElse: () => downloadQualities.first,
             );
             return SafeArea(
               child: Padding(
@@ -117,7 +123,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       subtitle: PlaybackQuality.format(quality),
                       currentValue: quality,
                       options: [
-                        for (final q in PlaybackQuality.all)
+                        for (final q in downloadQualities)
                           SettingsOption(q.value, q.title, q.subtitle),
                       ],
                       isFirst: false,
@@ -774,7 +780,7 @@ class _ActiveDownloadTile extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Episode ${ep.episodeNumber} (${ep.audio.toUpperCase()})',
+                          'Episode ${ep.episodeNumber} (${DownloadManager.instance.formatEpisodeAudioLabel(ep)})',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -800,7 +806,7 @@ class _ActiveDownloadTile extends StatelessWidget {
                                 ep.downloadedBytes,
                               );
                               final totMb = ep.totalBytes > 0
-                                  ? ' / ${DownloadsScreen._formatBytes(ep.totalBytes)}'
+                                  ? ' / ~${DownloadsScreen._formatBytes(ep.totalBytes)}'
                                   : '';
                               return '$dlMb$totMb · $pct%';
                             } else {
@@ -945,7 +951,7 @@ class _CompactQueueRow extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${ep.audio.toUpperCase()} · $statusText',
+                          '${DownloadManager.instance.formatEpisodeAudioLabel(ep)} · $statusText',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1025,6 +1031,8 @@ class _OfflineAnimeCardState extends State<_OfflineAnimeCard> {
       ),
       child: Text(
         text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w800,
@@ -1038,8 +1046,21 @@ class _OfflineAnimeCardState extends State<_OfflineAnimeCard> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final anime = widget.items.first.anime;
-    final subCount = widget.items.where((i) => i.episode.audio == 'sub').length;
-    final dubCount = widget.items.where((i) => i.episode.audio == 'dub').length;
+    var subCount = 0;
+    var dubCount = 0;
+    var multiCount = 0;
+    for (final item in widget.items) {
+      final label = DownloadManager.instance.formatEpisodeAudioLabel(
+        item.episode,
+      );
+      if (label == 'MULTI') {
+        multiCount++;
+      } else if (label == 'DUB') {
+        dubCount++;
+      } else {
+        subCount++;
+      }
+    }
     final quality = widget.items
         .map((i) => i.episode.quality)
         .firstWhere((q) => q != null && q.isNotEmpty, orElse: () => null);
@@ -1102,6 +1123,13 @@ class _OfflineAnimeCardState extends State<_OfflineAnimeCard> {
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            if (multiCount > 0)
+                              _badge(
+                                context,
+                                '$multiCount MULTI',
+                                bg: cs.tertiaryContainer.withValues(alpha: 0.8),
+                                fg: cs.onTertiaryContainer,
+                              ),
                             if (subCount > 0)
                               _badge(
                                 context,
@@ -1184,11 +1212,19 @@ class _OfflineAnimeCardState extends State<_OfflineAnimeCard> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              _badge(
-                                context,
-                                sortedEps[i].episode.audio.toUpperCase(),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _badge(
+                                    context,
+                                    DownloadManager.instance
+                                        .formatEpisodeAudioLabel(
+                                          sortedEps[i].episode,
+                                        ),
+                                  ),
+                                ),
                               ),
-                              const Spacer(),
+                              const SizedBox(width: 8),
                               Text(
                                 DownloadsScreen._formatBytes(
                                   sortedEps[i].episode.downloadedBytes,

@@ -76,6 +76,11 @@ class _PagerDots extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final baseColor = theme.brightness == Brightness.dark
+        ? Colors.white
+        : theme.colorScheme.onSurface;
+
     return RepaintBoundary(
       child: ValueListenableBuilder<int>(
         valueListenable: current,
@@ -88,6 +93,7 @@ class _PagerDots extends StatelessWidget {
             children: [
               for (var i = 0; i < visible; i++)
                 _dot(
+                  baseColor: baseColor,
                   active: start + i == index,
                   // Smaller edge dot hints that more slides continue that way.
                   small:
@@ -101,7 +107,11 @@ class _PagerDots extends StatelessWidget {
     );
   }
 
-  Widget _dot({required bool active, required bool small}) {
+  Widget _dot({
+    required Color baseColor,
+    required bool active,
+    required bool small,
+  }) {
     final size = small ? 4.0 : 6.0;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
@@ -110,7 +120,7 @@ class _PagerDots extends StatelessWidget {
       width: active ? 18 : size,
       height: active ? 6 : size,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: active ? 0.95 : 0.4),
+        color: baseColor.withValues(alpha: active ? 0.92 : 0.32),
         borderRadius: BorderRadius.circular(6),
       ),
     );

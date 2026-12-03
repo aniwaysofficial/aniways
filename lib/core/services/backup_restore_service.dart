@@ -9,6 +9,8 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:aniways/core/constants.dart';
 import 'package:aniways/core/database/app_database.dart';
+import 'package:aniways/core/extensions/manager/extension_manager.dart';
+import 'package:aniways/core/extensions/storage/extension_file_storage.dart';
 import 'package:aniways/core/logger.dart';
 import 'package:aniways/core/services/app_info_service.dart';
 import 'package:aniways/core/services/saf_storage_service.dart';
@@ -47,6 +49,8 @@ class BackupSummary {
     required this.watchHistoryCount,
     required this.episodeProgressCount,
     required this.settingsCount,
+    this.extensionsCount = 0,
+    this.repositoriesCount = 0,
     required this.rawData,
   });
 
@@ -60,6 +64,8 @@ class BackupSummary {
   final int watchHistoryCount;
   final int episodeProgressCount;
   final int settingsCount;
+  final int extensionsCount;
+  final int repositoriesCount;
   final Map<String, dynamic> rawData;
 }
 
@@ -85,8 +91,9 @@ class BackupRestoreService {
 
     baseDir ??= await getApplicationDocumentsDirectory();
 
-    final defaultDir =
-        Directory('${baseDir.path}${Platform.pathSeparator}backups');
+    final defaultDir = Directory(
+      '${baseDir.path}${Platform.pathSeparator}backups',
+    );
     if (!await defaultDir.exists()) {
       await defaultDir.create(recursive: true);
     }
@@ -100,7 +107,8 @@ class BackupRestoreService {
         await dir.create(recursive: true);
       }
       final testFile = File(
-          '${dir.path}${Platform.pathSeparator}.write_test_${DateTime.now().millisecondsSinceEpoch}');
+        '${dir.path}${Platform.pathSeparator}.write_test_${DateTime.now().millisecondsSinceEpoch}',
+      );
       await testFile.writeAsString('test', flush: true);
       await testFile.delete();
       return true;
@@ -146,13 +154,15 @@ class BackupRestoreService {
         );
         for (final sf in safFiles) {
           if (seenNames.add(sf.name)) {
-            items.add(BackupItem(
-              name: sf.name,
-              pathOrUri: sf.uri,
-              isSaf: true,
-              sizeBytes: sf.size,
-              lastModified: sf.lastModified,
-            ));
+            items.add(
+              BackupItem(
+                name: sf.name,
+                pathOrUri: sf.uri,
+                isSaf: true,
+                sizeBytes: sf.size,
+                lastModified: sf.lastModified,
+              ),
+            );
           }
         }
         // Also include legacy .hnm backups
@@ -162,13 +172,15 @@ class BackupRestoreService {
         );
         for (final sf in legacySafFiles) {
           if (seenNames.add(sf.name)) {
-            items.add(BackupItem(
-              name: sf.name,
-              pathOrUri: sf.uri,
-              isSaf: true,
-              sizeBytes: sf.size,
-              lastModified: sf.lastModified,
-            ));
+            items.add(
+              BackupItem(
+                name: sf.name,
+                pathOrUri: sf.uri,
+                isSaf: true,
+                sizeBytes: sf.size,
+                lastModified: sf.lastModified,
+              ),
+            );
           }
         }
       }
@@ -196,14 +208,16 @@ class BackupRestoreService {
                     size = entity.lengthSync();
                     mod = entity.lastModifiedSync();
                   } catch (_) {}
-                  items.add(BackupItem(
-                    name: name,
-                    pathOrUri: entity.path,
-                    isSaf: false,
-                    sizeBytes: size,
-                    lastModified: mod,
-                    file: entity,
-                  ));
+                  items.add(
+                    BackupItem(
+                      name: name,
+                      pathOrUri: entity.path,
+                      isSaf: false,
+                      sizeBytes: size,
+                      lastModified: mod,
+                      file: entity,
+                    ),
+                  );
                 }
               }
             }
@@ -227,14 +241,16 @@ class BackupRestoreService {
                   size = entity.lengthSync();
                   mod = entity.lastModifiedSync();
                 } catch (_) {}
-                items.add(BackupItem(
-                  name: name,
-                  pathOrUri: entity.path,
-                  isSaf: false,
-                  sizeBytes: size,
-                  lastModified: mod,
-                  file: entity,
-                ));
+                items.add(
+                  BackupItem(
+                    name: name,
+                    pathOrUri: entity.path,
+                    isSaf: false,
+                    sizeBytes: size,
+                    lastModified: mod,
+                    file: entity,
+                  ),
+                );
               }
             }
           }
@@ -298,7 +314,9 @@ class BackupRestoreService {
             for (var i = maxBackups; i < autoFiles.length; i++) {
               try {
                 await autoFiles[i].delete();
-                log.i('Pruned old auto-backup in default storage: ${autoFiles[i].path}');
+                log.i(
+                  'Pruned old auto-backup in default storage: ${autoFiles[i].path}',
+                );
               } catch (_) {}
             }
           }
@@ -323,11 +341,15 @@ class BackupRestoreService {
         if (lastTime != null) {
           final diff = now.difference(lastTime);
           if (freq == 'daily' && diff.inHours < 24) {
-            log.d('Auto-backup daily not due yet (${diff.inHours}h since last)');
+            log.d(
+              'Auto-backup daily not due yet (${diff.inHours}h since last)',
+            );
             return;
           }
           if (freq == 'weekly' && diff.inDays < 7) {
-            log.d('Auto-backup weekly not due yet (${diff.inDays}d since last)');
+            log.d(
+              'Auto-backup weekly not due yet (${diff.inDays}d since last)',
+            );
             return;
           }
         }
@@ -338,6 +360,7 @@ class BackupRestoreService {
         includeLibrary: true,
         includeProgress: true,
         includeSettings: true,
+        includeExtensions: true,
         isAuto: true,
       );
       log.i('Automatic backup completed successfully.');
@@ -375,6 +398,7 @@ class BackupRestoreService {
     bool includeLibrary = true,
     bool includeProgress = true,
     bool includeSettings = true,
+    bool includeExtensions = true,
   }) async {
     final now = DateTime.now().toUtc();
     final dataMap = <String, dynamic>{};
@@ -393,39 +417,51 @@ class BackupRestoreService {
     List<AnimePreference>? prefs;
     if (includeLibrary) {
       final collections = await _db.select(_db.collections).get();
-      dataMap['collections'] = collections.map((c) => {
-        'id': c.id,
-        'name': c.name,
-        'description': c.description,
-        'isSystem': c.isSystem,
-        'iconName': c.iconName,
-        'sortOrder': c.sortOrder,
-        'createdAt': c.createdAt.toIso8601String(),
-        'updatedAt': c.updatedAt.toIso8601String(),
-      }).toList();
+      dataMap['collections'] = collections
+          .map(
+            (c) => {
+              'id': c.id,
+              'name': c.name,
+              'description': c.description,
+              'isSystem': c.isSystem,
+              'iconName': c.iconName,
+              'sortOrder': c.sortOrder,
+              'createdAt': c.createdAt.toIso8601String(),
+              'updatedAt': c.updatedAt.toIso8601String(),
+            },
+          )
+          .toList();
 
       entries = await _db.select(_db.collectionEntries).get();
-      dataMap['collection_entries'] = entries.map((e) => {
-        'collectionId': e.collectionId,
-        'animeId': e.animeId,
-        'userScore': e.userScore,
-        'userNotes': e.userNotes,
-        'addedAt': e.addedAt.toIso8601String(),
-      }).toList();
+      dataMap['collection_entries'] = entries
+          .map(
+            (e) => {
+              'collectionId': e.collectionId,
+              'animeId': e.animeId,
+              'userScore': e.userScore,
+              'userNotes': e.userNotes,
+              'addedAt': e.addedAt.toIso8601String(),
+            },
+          )
+          .toList();
       for (final e in entries) {
         referencedAnimeIds.add(e.animeId);
       }
 
       prefs = await _db.select(_db.animePreferences).get();
-      dataMap['anime_preferences'] = prefs.map((p) => {
-        'animeId': p.animeId,
-        'preferredProvider': p.preferredProvider,
-        'preferredAudio': p.preferredAudio,
-        'preferredServer': p.preferredServer,
-        'preferredSubtitleTrack': p.preferredSubtitleTrack,
-        'customPlaybackSpeed': p.customPlaybackSpeed,
-        'preferredQuality': p.preferredQuality,
-      }).toList();
+      dataMap['anime_preferences'] = prefs
+          .map(
+            (p) => {
+              'animeId': p.animeId,
+              'preferredProvider': p.preferredProvider,
+              'preferredAudio': p.preferredAudio,
+              'preferredServer': p.preferredServer,
+              'preferredSubtitleTrack': p.preferredSubtitleTrack,
+              'customPlaybackSpeed': p.customPlaybackSpeed,
+              'preferredQuality': p.preferredQuality,
+            },
+          )
+          .toList();
       for (final p in prefs) {
         referencedAnimeIds.add(p.animeId);
       }
@@ -434,47 +470,59 @@ class BackupRestoreService {
     // 3. Progress & History
     if (includeProgress) {
       final history = await _db.select(_db.watchHistory).get();
-      dataMap['watch_history'] = history.map((h) => {
-        'animeId': h.animeId,
-        'episodeNumber': h.episodeNumber,
-        'episodeTitle': h.episodeTitle,
-        'episodeThumbnail': h.episodeThumbnail,
-        'positionMs': h.positionMs,
-        'durationMs': h.durationMs,
-        'progressPercent': h.progressPercent,
-        'isCompleted': h.isCompleted,
-        'providerId': h.providerId,
-        'audio': h.audio,
-        'server': h.server,
-        'lastWatchedAt': h.lastWatchedAt.toIso8601String(),
-      }).toList();
+      dataMap['watch_history'] = history
+          .map(
+            (h) => {
+              'animeId': h.animeId,
+              'episodeNumber': h.episodeNumber,
+              'episodeTitle': h.episodeTitle,
+              'episodeThumbnail': h.episodeThumbnail,
+              'positionMs': h.positionMs,
+              'durationMs': h.durationMs,
+              'progressPercent': h.progressPercent,
+              'isCompleted': h.isCompleted,
+              'providerId': h.providerId,
+              'audio': h.audio,
+              'server': h.server,
+              'lastWatchedAt': h.lastWatchedAt.toIso8601String(),
+            },
+          )
+          .toList();
       for (final h in history) {
         referencedAnimeIds.add(h.animeId);
       }
 
       final progress = await _db.select(_db.episodeProgress).get();
-      dataMap['episode_progress'] = progress.map((p) => {
-        'animeId': p.animeId,
-        'episodeNumber': p.episodeNumber,
-        'positionMs': p.positionMs,
-        'durationMs': p.durationMs,
-        'progressPercent': p.progressPercent,
-        'isCompleted': p.isCompleted,
-        'updatedAt': p.updatedAt.toIso8601String(),
-      }).toList();
+      dataMap['episode_progress'] = progress
+          .map(
+            (p) => {
+              'animeId': p.animeId,
+              'episodeNumber': p.episodeNumber,
+              'positionMs': p.positionMs,
+              'durationMs': p.durationMs,
+              'progressPercent': p.progressPercent,
+              'isCompleted': p.isCompleted,
+              'updatedAt': p.updatedAt.toIso8601String(),
+            },
+          )
+          .toList();
       for (final p in progress) {
         referencedAnimeIds.add(p.animeId);
       }
 
       final dailyStats = await _db.select(_db.dailyWatchStats).get();
-      dataMap['daily_watch_stats'] = dailyStats.map((s) => {
-        'dateKey': s.dateKey,
-        'animeId': s.animeId,
-        'watchedMs': s.watchedMs,
-        'subWatchedMs': s.subWatchedMs,
-        'dubWatchedMs': s.dubWatchedMs,
-        'updatedAt': s.updatedAt.toIso8601String(),
-      }).toList();
+      dataMap['daily_watch_stats'] = dailyStats
+          .map(
+            (s) => {
+              'dateKey': s.dateKey,
+              'animeId': s.animeId,
+              'watchedMs': s.watchedMs,
+              'subWatchedMs': s.subWatchedMs,
+              'dubWatchedMs': s.dubWatchedMs,
+              'updatedAt': s.updatedAt.toIso8601String(),
+            },
+          )
+          .toList();
       for (final s in dailyStats) {
         referencedAnimeIds.add(s.animeId);
       }
@@ -487,22 +535,72 @@ class BackupRestoreService {
           ? allRecords
           : allRecords.where((r) => referencedAnimeIds.contains(r.id)).toList();
 
-      dataMap['anime_records'] = relevantRecords.map((r) => {
-        'id': r.id,
-        'malId': r.malId,
-        'title': r.title,
-        'romajiTitle': r.romajiTitle,
-        'englishTitle': r.englishTitle,
-        'coverUrl': r.coverUrl,
-        'bannerUrl': r.bannerUrl,
-        'coverColor': r.coverColor,
-        'format': r.format,
-        'status': r.status,
-        'totalEpisodes': r.totalEpisodes,
-        'averageScore': r.averageScore,
-        'genres': r.genres,
-        'updatedAt': r.updatedAt.toIso8601String(),
-      }).toList();
+      dataMap['anime_records'] = relevantRecords
+          .map(
+            (r) => {
+              'id': r.id,
+              'malId': r.malId,
+              'title': r.title,
+              'romajiTitle': r.romajiTitle,
+              'englishTitle': r.englishTitle,
+              'coverUrl': r.coverUrl,
+              'bannerUrl': r.bannerUrl,
+              'coverColor': r.coverColor,
+              'format': r.format,
+              'status': r.status,
+              'totalEpisodes': r.totalEpisodes,
+              'averageScore': r.averageScore,
+              'genres': r.genres,
+              'updatedAt': r.updatedAt.toIso8601String(),
+            },
+          )
+          .toList();
+    }
+
+    // 5. Installed Extensions & Repositories
+    if (includeExtensions) {
+      final repos = await _db.select(_db.extensionRepositories).get();
+      dataMap['extension_repositories'] = repos
+          .map(
+            (r) => {
+              'id': r.id,
+              'name': r.name,
+              'url': r.url,
+              'isEnabled': r.isEnabled,
+              'lastSyncedAt': r.lastSyncedAt?.toIso8601String(),
+            },
+          )
+          .toList();
+
+      final extensions = await _db.select(_db.installedExtensions).get();
+      final storage = ExtensionFileStorage();
+      final extPayload = <Map<String, dynamic>>[];
+      for (final ext in extensions) {
+        String? scriptContent;
+        try {
+          scriptContent = await storage.readScript(ext.id);
+        } catch (_) {}
+        extPayload.add({
+          'id': ext.id,
+          'name': ext.name,
+          'version': ext.version,
+          'versionCode': ext.versionCode,
+          'author': ext.author,
+          'iconUrl': ext.iconUrl,
+          'description': ext.description,
+          'audio': ext.audio,
+          'lang': ext.lang,
+          'baseUrl': ext.baseUrl,
+          'isEnabled': ext.isEnabled,
+          'priorityIndex': ext.priorityIndex,
+          'localScriptPath': ext.localScriptPath,
+          'repoUrl': ext.repoUrl,
+          'installedAt': ext.installedAt.toIso8601String(),
+          'updatedAt': ext.updatedAt.toIso8601String(),
+          'scriptContent': ?scriptContent,
+        });
+      }
+      dataMap['installed_extensions'] = extPayload;
     }
 
     final rootPayload = <String, dynamic>{
@@ -528,6 +626,7 @@ class BackupRestoreService {
     bool includeLibrary = true,
     bool includeProgress = true,
     bool includeSettings = true,
+    bool includeExtensions = true,
     bool isAuto = false,
   }) async {
     final now = DateTime.now().toUtc();
@@ -535,6 +634,7 @@ class BackupRestoreService {
       includeLibrary: includeLibrary,
       includeProgress: includeProgress,
       includeSettings: includeSettings,
+      includeExtensions: includeExtensions,
     );
 
     final dateStr =
@@ -553,8 +653,9 @@ class BackupRestoreService {
       if (safResult != null) {
         log.i('Created backup directly via SAF in user folder: $fileName');
         if (isAuto) {
-          await SharedPreferencesService()
-              .setLastAutoBackupTime(now.toIso8601String());
+          await SharedPreferencesService().setLastAutoBackupTime(
+            now.toIso8601String(),
+          );
           await pruneOldAutoBackups();
         }
         return BackupItem(
@@ -584,13 +685,15 @@ class BackupRestoreService {
       }
       if (await isDirectoryWritable(customDir)) {
         try {
-          final customFile =
-              File('${customDir.path}${Platform.pathSeparator}$fileName');
+          final customFile = File(
+            '${customDir.path}${Platform.pathSeparator}$fileName',
+          );
           await customFile.writeAsBytes(compressedBytes, flush: true);
           log.i('Created backup in custom POSIX dir: ${customFile.path}');
           if (isAuto) {
-            await SharedPreferencesService()
-                .setLastAutoBackupTime(now.toIso8601String());
+            await SharedPreferencesService().setLastAutoBackupTime(
+              now.toIso8601String(),
+            );
             await pruneOldAutoBackups();
           }
           return BackupItem(
@@ -607,13 +710,15 @@ class BackupRestoreService {
 
     // 3. Guaranteed fallback: app dedicated storage directory
     final defaultDir = await getDefaultBackupDirectory();
-    final defaultFile =
-        File('${defaultDir.path}${Platform.pathSeparator}$fileName');
+    final defaultFile = File(
+      '${defaultDir.path}${Platform.pathSeparator}$fileName',
+    );
     await defaultFile.writeAsBytes(compressedBytes, flush: true);
 
     if (isAuto) {
-      await SharedPreferencesService()
-          .setLastAutoBackupTime(now.toIso8601String());
+      await SharedPreferencesService().setLastAutoBackupTime(
+        now.toIso8601String(),
+      );
       await pruneOldAutoBackups();
     }
 
@@ -635,11 +740,14 @@ class BackupRestoreService {
         final bytes = await SafStorageService.instance.readFile(item.pathOrUri);
         if (bytes != null) {
           final tempDir = await getTemporaryDirectory();
-          final tempFile =
-              File('${tempDir.path}${Platform.pathSeparator}${item.name}');
+          final tempFile = File(
+            '${tempDir.path}${Platform.pathSeparator}${item.name}',
+          );
           await tempFile.writeAsBytes(bytes, flush: true);
-          final xFile =
-              XFile(tempFile.path, mimeType: 'application/octet-stream');
+          final xFile = XFile(
+            tempFile.path,
+            mimeType: 'application/octet-stream',
+          );
           await SharePlus.instance.share(
             ShareParams(
               files: [xFile],
@@ -731,6 +839,10 @@ class BackupRestoreService {
     final episodeProgress =
         data['episode_progress'] as List<dynamic>? ?? const [];
     final settings = data['settings'] as Map<String, dynamic>? ?? const {};
+    final installedExtensions =
+        data['installed_extensions'] as List<dynamic>? ?? const [];
+    final extensionRepos =
+        data['extension_repositories'] as List<dynamic>? ?? const [];
 
     return BackupSummary(
       version: version,
@@ -743,6 +855,8 @@ class BackupRestoreService {
       watchHistoryCount: watchHistory.length,
       episodeProgressCount: episodeProgress.length,
       settingsCount: settings.length,
+      extensionsCount: installedExtensions.length,
+      repositoriesCount: extensionRepos.length,
       rawData: decoded,
     );
   }
@@ -753,19 +867,48 @@ class BackupRestoreService {
     bool restoreLibrary = true,
     bool restoreProgress = true,
     bool restoreSettings = true,
+    bool restoreExtensions = true,
     bool replaceExisting = false,
     BuildContext? context,
   }) async {
     final data = rawBackup['data'] as Map<String, dynamic>? ?? {};
+
+    // Pre-write bundled extension .js files before opening the DB transaction.
+    final savedScriptPaths = <String, String>{};
+    if (restoreExtensions) {
+      final rawExtensions = data['installed_extensions'] as List<dynamic>?;
+      if (rawExtensions != null && rawExtensions.isNotEmpty) {
+        final storage = ExtensionFileStorage();
+        for (final item in rawExtensions) {
+          if (item is Map<String, dynamic>) {
+            final id = item['id']?.toString();
+            final scriptContent = item['scriptContent']?.toString();
+            if (id != null &&
+                id.isNotEmpty &&
+                scriptContent != null &&
+                scriptContent.isNotEmpty) {
+              try {
+                savedScriptPaths[id] = await storage.saveScript(
+                  id,
+                  scriptContent,
+                );
+              } catch (e) {
+                log.w('Failed to restore script file for $id: $e');
+              }
+            }
+          }
+        }
+      }
+    }
 
     await _db.transaction(() async {
       // If replaceExisting mode, clear target tables before restoring
       if (replaceExisting) {
         if (restoreLibrary) {
           await _db.delete(_db.collectionEntries).go();
-          await (_db.delete(_db.collections)
-                ..where((t) => t.isSystem.equals(false)))
-              .go();
+          await (_db.delete(
+            _db.collections,
+          )..where((t) => t.isSystem.equals(false))).go();
         }
         if (restoreProgress) {
           await _db.delete(_db.dailyWatchStats).go();
@@ -774,6 +917,10 @@ class BackupRestoreService {
         }
         if (restoreLibrary && restoreProgress) {
           await _db.delete(_db.animeRecords).go();
+        }
+        if (restoreExtensions) {
+          await _db.delete(_db.installedExtensions).go();
+          await _db.delete(_db.extensionRepositories).go();
         }
       }
 
@@ -798,8 +945,9 @@ class BackupRestoreService {
                   coverColor: Value((item['coverColor'] as num?)?.toInt()),
                   format: Value(item['format']?.toString()),
                   status: Value(item['status']?.toString()),
-                  totalEpisodes:
-                      Value((item['totalEpisodes'] as num?)?.toInt()),
+                  totalEpisodes: Value(
+                    (item['totalEpisodes'] as num?)?.toInt(),
+                  ),
                   averageScore: Value((item['averageScore'] as num?)?.toInt()),
                   genres: Value(item['genres']?.toString() ?? '[]'),
                   updatedAt: Value(
@@ -896,17 +1044,20 @@ class BackupRestoreService {
                 companions.add(
                   AnimePreferencesCompanion.insert(
                     animeId: Value(animeId),
-                    preferredProvider:
-                        Value(item['preferredProvider']?.toString()),
+                    preferredProvider: Value(
+                      item['preferredProvider']?.toString(),
+                    ),
                     preferredAudio: Value(item['preferredAudio']?.toString()),
                     preferredServer: Value(item['preferredServer']?.toString()),
-                    preferredSubtitleTrack:
-                        Value(item['preferredSubtitleTrack']?.toString()),
+                    preferredSubtitleTrack: Value(
+                      item['preferredSubtitleTrack']?.toString(),
+                    ),
                     customPlaybackSpeed: Value(
                       (item['customPlaybackSpeed'] as num?)?.toDouble(),
                     ),
-                    preferredQuality:
-                        Value(item['preferredQuality']?.toString()),
+                    preferredQuality: Value(
+                      item['preferredQuality']?.toString(),
+                    ),
                   ),
                 );
               }
@@ -935,8 +1086,9 @@ class BackupRestoreService {
                     animeId: Value(animeId),
                     episodeNumber: epNum,
                     episodeTitle: Value(item['episodeTitle']?.toString()),
-                    episodeThumbnail:
-                        Value(item['episodeThumbnail']?.toString()),
+                    episodeThumbnail: Value(
+                      item['episodeThumbnail']?.toString(),
+                    ),
                     positionMs: Value(
                       (item['positionMs'] as num?)?.toInt() ?? 0,
                     ),
@@ -991,9 +1143,7 @@ class BackupRestoreService {
                     ),
                     isCompleted: Value(item['isCompleted'] == true),
                     updatedAt: Value(
-                      DateTime.tryParse(
-                            item['updatedAt']?.toString() ?? '',
-                          ) ??
+                      DateTime.tryParse(item['updatedAt']?.toString() ?? '') ??
                           DateTime.now(),
                     ),
                   ),
@@ -1020,9 +1170,7 @@ class BackupRestoreService {
                   DailyWatchStatsCompanion.insert(
                     dateKey: dateKey,
                     animeId: animeId,
-                    watchedMs: Value(
-                      (item['watchedMs'] as num?)?.toInt() ?? 0,
-                    ),
+                    watchedMs: Value((item['watchedMs'] as num?)?.toInt() ?? 0),
                     subWatchedMs: Value(
                       (item['subWatchedMs'] as num?)?.toInt() ?? 0,
                     ),
@@ -1030,9 +1178,7 @@ class BackupRestoreService {
                       (item['dubWatchedMs'] as num?)?.toInt() ?? 0,
                     ),
                     updatedAt: Value(
-                      DateTime.tryParse(
-                            item['updatedAt']?.toString() ?? '',
-                          ) ??
+                      DateTime.tryParse(item['updatedAt']?.toString() ?? '') ??
                           DateTime.now(),
                     ),
                   ),
@@ -1047,7 +1193,115 @@ class BackupRestoreService {
           }
         }
       }
+
+      // 3.5 Installed Extensions & Repositories
+      if (restoreExtensions) {
+        final rawRepos = data['extension_repositories'] as List<dynamic>?;
+        if (rawRepos != null) {
+          final repoCompanions = <ExtensionRepositoriesCompanion>[];
+          for (final item in rawRepos) {
+            if (item is Map<String, dynamic>) {
+              final id = item['id']?.toString();
+              final name = item['name']?.toString();
+              final url = item['url']?.toString();
+              if (id != null &&
+                  id.isNotEmpty &&
+                  name != null &&
+                  url != null &&
+                  url.isNotEmpty) {
+                repoCompanions.add(
+                  ExtensionRepositoriesCompanion.insert(
+                    id: id,
+                    name: name,
+                    url: url,
+                    isEnabled: Value(item['isEnabled'] != false),
+                    lastSyncedAt: Value(
+                      DateTime.tryParse(item['lastSyncedAt']?.toString() ?? ''),
+                    ),
+                  ),
+                );
+              }
+            }
+          }
+          if (repoCompanions.isNotEmpty) {
+            await _db.batch((b) {
+              b.insertAllOnConflictUpdate(
+                _db.extensionRepositories,
+                repoCompanions,
+              );
+            });
+          }
+        }
+
+        final rawExtensions = data['installed_extensions'] as List<dynamic>?;
+        if (rawExtensions != null) {
+          final extCompanions = <InstalledExtensionsCompanion>[];
+          for (final item in rawExtensions) {
+            if (item is Map<String, dynamic>) {
+              final id = item['id']?.toString();
+              final name = item['name']?.toString();
+              final version = item['version']?.toString();
+              final versionCode = (item['versionCode'] as num?)?.toInt();
+              final localScriptPath =
+                  savedScriptPaths[id] ?? item['localScriptPath']?.toString();
+              if (id != null &&
+                  id.isNotEmpty &&
+                  name != null &&
+                  version != null &&
+                  versionCode != null &&
+                  localScriptPath != null &&
+                  localScriptPath.isNotEmpty) {
+                extCompanions.add(
+                  InstalledExtensionsCompanion.insert(
+                    id: id,
+                    name: name,
+                    version: version,
+                    versionCode: versionCode,
+                    author: Value(
+                      item['author']?.toString() ?? 'Aniways Community',
+                    ),
+                    iconUrl: Value(item['iconUrl']?.toString()),
+                    description: Value(item['description']?.toString()),
+                    audio: Value(item['audio']?.toString() ?? '["sub"]'),
+                    lang: Value(item['lang']?.toString() ?? 'en'),
+                    baseUrl: Value(item['baseUrl']?.toString()),
+                    isEnabled: Value(item['isEnabled'] != false),
+                    priorityIndex: Value(
+                      (item['priorityIndex'] as num?)?.toInt() ?? 0,
+                    ),
+                    localScriptPath: localScriptPath,
+                    repoUrl: Value(item['repoUrl']?.toString()),
+                    installedAt: Value(
+                      DateTime.tryParse(
+                            item['installedAt']?.toString() ?? '',
+                          ) ??
+                          DateTime.now(),
+                    ),
+                    updatedAt: Value(
+                      DateTime.tryParse(item['updatedAt']?.toString() ?? '') ??
+                          DateTime.now(),
+                    ),
+                  ),
+                );
+              }
+            }
+          }
+          if (extCompanions.isNotEmpty) {
+            await _db.batch((b) {
+              b.insertAllOnConflictUpdate(
+                _db.installedExtensions,
+                extCompanions,
+              );
+            });
+          }
+        }
+      }
     });
+
+    // Reload extension runtime if extensions were restored
+    if (restoreExtensions) {
+      await extensionManager.reloadInstalledExtensions();
+    }
 
     // 4. Restore Settings
     if (restoreSettings && data.containsKey('settings')) {

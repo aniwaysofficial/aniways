@@ -6,6 +6,7 @@ import 'package:aniways/core/database/app_database.dart';
 import 'package:aniways/core/database/repositories/collection_repository.dart';
 import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/services/blurred_cover_service.dart';
+import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/aniways_loading_indicator.dart';
 import 'package:aniways/core/widgets/custom_collection_dialog.dart';
@@ -31,7 +32,7 @@ class SavedScreen extends StatefulWidget {
 
 class _SavedScreenState extends State<SavedScreen> {
   _LibraryMode _mode = _LibraryMode.statuses;
-  String _selectedStatusId = CollectionStatus.favorites.id;
+  String _selectedStatusId = CollectionStatus.watching.id;
   final ScrollController _tabsScrollController = ScrollController();
   final Map<String, GlobalKey> _tabKeys = {};
   List<Collection> _customCollections = const [];
@@ -112,57 +113,83 @@ class _SavedScreenState extends State<SavedScreen> {
     }
   }
 
-  Future<void> _showSystemCollectionActions(
-    CollectionStatus status,
-    Collection? dbCol,
-  ) async {
-    if (dbCol == null) return;
-    HapticFeedback.mediumImpact();
-    final isRenamed = dbCol.name != status.title;
-
+  Future<void> _showCollectionOptionsSheet({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required List<Widget> Function(BuildContext sheetContext) actionsBuilder,
+  }) async {
     await showOneUiBottomSheet<void>(
       context: context,
       builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final cs = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
+
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const OneUiDragHandle(margin: EdgeInsets.only(bottom: 14)),
-                ListTile(
-                  leading: Icon(status.icon, color: status.color),
-                  title: Text(
-                    dbCol.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
                   ),
-                  subtitle: const Text('Built-in list · Renameable'),
-                ),
-                const Divider(height: 12),
-                ListTile(
-                  leading: const Icon(Icons.edit_outlined),
-                  title: const Text('Rename List'),
-                  onTap: () async {
-                    Navigator.of(ctx).pop();
-                    await showCreateOrEditCollectionDialog(
-                      context,
-                      existing: dbCol,
-                    );
-                  },
-                ),
-                if (isRenamed)
-                  ListTile(
-                    leading: const Icon(Icons.restart_alt_rounded),
-                    title: Text('Reset to "${status.title}"'),
-                    onTap: () async {
-                      Navigator.of(ctx).pop();
-                      await CollectionRepository.instance
-                          .renameSystemCollection(
-                            status.id,
-                            name: status.title,
-                          );
-                    },
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: iconColor.withValues(
+                            alpha: isDark ? 0.22 : 0.14,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(icon, color: iconColor, size: 22),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: cs.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant.withValues(
+                                  alpha: 0.78,
+                                ),
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
+                ),
+                const SizedBox(height: 10),
+                Divider(
+                  height: 1,
+                  color: cs.outlineVariant.withValues(alpha: 0.20),
+                ),
+                const SizedBox(height: 10),
+                ...actionsBuilder(ctx),
               ],
             ),
           ),
@@ -171,133 +198,174 @@ class _SavedScreenState extends State<SavedScreen> {
     );
   }
 
+  Future<void> _showSystemCollectionActions(
+    CollectionStatus status,
+    Collection? dbCol,
+  ) async {
+    if (dbCol == null) return;
+    HapticFeedback.mediumImpact();
+    final isRenamed = dbCol.name != status.title;
+
+    await _showCollectionOptionsSheet(
+      icon: status.icon,
+      iconColor: status.color,
+      title: dbCol.name,
+      subtitle: 'Built-in list · Renameable',
+      actionsBuilder: (ctx) {
+        final theme = Theme.of(ctx);
+        final cs = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
+        return [
+          _SavedSheetActionTile(
+            icon: Icons.edit_outlined,
+            iconColor: cs.primary,
+            iconBgColor: cs.primary.withValues(alpha: isDark ? 0.22 : 0.14),
+            title: 'Rename List',
+            subtitle: 'Change display name for this list',
+            onTap: () async {
+              Navigator.of(ctx).pop();
+              await showCreateOrEditCollectionDialog(
+                context,
+                existing: dbCol,
+              );
+            },
+          ),
+          if (isRenamed) ...[
+            const SizedBox(height: 4),
+            _SavedSheetActionTile(
+              icon: Icons.restart_alt_rounded,
+              iconColor: status.color,
+              iconBgColor: status.color.withValues(
+                alpha: isDark ? 0.22 : 0.14,
+              ),
+              title: 'Reset to "${status.title}"',
+              subtitle: 'Restore default list name',
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                await CollectionRepository.instance.renameSystemCollection(
+                  status.id,
+                  name: status.title,
+                );
+              },
+            ),
+          ],
+        ];
+      },
+    );
+  }
+
   Future<void> _showCustomCollectionActions(Collection col) async {
     HapticFeedback.mediumImpact();
-    await showOneUiBottomSheet<void>(
-      context: context,
-      builder: (ctx) {
-        final cs = Theme.of(ctx).colorScheme;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const OneUiDragHandle(margin: EdgeInsets.only(bottom: 14)),
-                ListTile(
-                  leading: Icon(customCollectionIcon(col.iconName)),
-                  title: Text(
-                    col.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text('Custom collection'),
-                ),
-                const Divider(height: 12),
-                ListTile(
-                  leading: const Icon(Icons.edit_outlined),
-                  title: const Text('Rename or Change Icon'),
-                  onTap: () async {
-                    Navigator.of(ctx).pop();
-                    await showCreateOrEditCollectionDialog(
-                      context,
-                      existing: col,
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: Icon(Icons.delete_outline_rounded, color: cs.error),
-                  title: Text(
-                    'Delete Collection',
-                    style: TextStyle(
-                      color: cs.error,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () async {
-                    Navigator.of(ctx).pop();
-                    final confirmed = await showOneUiBottomSheet<bool>(
-                      context: context,
-                      builder: (dCtx) {
-                        final dCs = Theme.of(dCtx).colorScheme;
-                        return SafeArea(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const OneUiDragHandle(
-                                  margin: EdgeInsets.only(bottom: 14),
-                                ),
-                                Text(
-                                  'Delete "${col.name}"?',
-                                  style: Theme.of(dCtx).textTheme.titleLarge
-                                      ?.copyWith(fontWeight: FontWeight.w800),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'Anime in this list will not be removed from your other watch statuses.',
-                                  style: Theme.of(dCtx).textTheme.bodyMedium
-                                      ?.copyWith(color: dCs.onSurfaceVariant),
-                                ),
-                                const SizedBox(height: 20),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        onPressed: () =>
-                                            Navigator.of(dCtx).pop(false),
-                                        style: OutlinedButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 14,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              14,
-                                            ),
-                                          ),
-                                        ),
-                                        child: const Text('Cancel'),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: FilledButton(
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor: dCs.error,
-                                          foregroundColor: dCs.onError,
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 14,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              14,
-                                            ),
-                                          ),
-                                        ),
-                                        onPressed: () =>
-                                            Navigator.of(dCtx).pop(true),
-                                        child: const Text('Delete'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    );
-                    if (confirmed == true) {
-                      await CollectionRepository.instance
-                          .deleteCustomCollection(col.id);
-                    }
-                  },
-                ),
-              ],
-            ),
+    await _showCollectionOptionsSheet(
+      icon: customCollectionIcon(col.iconName),
+      iconColor: Theme.of(context).colorScheme.primary,
+      title: col.name,
+      subtitle: 'Custom collection',
+      actionsBuilder: (ctx) {
+        final theme = Theme.of(ctx);
+        final cs = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
+        return [
+          _SavedSheetActionTile(
+            icon: Icons.edit_outlined,
+            iconColor: cs.primary,
+            iconBgColor: cs.primary.withValues(alpha: isDark ? 0.22 : 0.14),
+            title: 'Rename or Change Icon',
+            subtitle: 'Customize this collection',
+            onTap: () async {
+              Navigator.of(ctx).pop();
+              await showCreateOrEditCollectionDialog(
+                context,
+                existing: col,
+              );
+            },
           ),
-        );
+          const SizedBox(height: 4),
+          _SavedSheetActionTile(
+            icon: Icons.delete_outline_rounded,
+            iconColor: cs.error,
+            iconBgColor: cs.error.withValues(alpha: isDark ? 0.18 : 0.12),
+            title: 'Delete Collection',
+            titleColor: cs.error,
+            subtitle: 'Anime stay in your other watch statuses',
+            onTap: () async {
+              Navigator.of(ctx).pop();
+              final confirmed = await showOneUiBottomSheet<bool>(
+                context: context,
+                builder: (dCtx) {
+                  final dCs = Theme.of(dCtx).colorScheme;
+                  return SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const OneUiDragHandle(
+                            margin: EdgeInsets.only(bottom: 14),
+                          ),
+                          Text(
+                            'Delete "${col.name}"?',
+                            style: Theme.of(dCtx).textTheme.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Anime in this list will not be removed from your other watch statuses.',
+                            style: Theme.of(dCtx).textTheme.bodyMedium
+                                ?.copyWith(color: dCs.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () =>
+                                      Navigator.of(dCtx).pop(false),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: const Text('Cancel'),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: dCs.error,
+                                    foregroundColor: dCs.onError,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  onPressed: () => Navigator.of(dCtx).pop(true),
+                                  child: const Text('Delete'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+              if (confirmed == true) {
+                await CollectionRepository.instance.deleteCustomCollection(
+                  col.id,
+                );
+              }
+            },
+          ),
+        ];
       },
     );
   }
@@ -507,13 +575,29 @@ class _SavedScreenState extends State<SavedScreen> {
                 ),
                 SliverPadding(
                   padding: EdgeInsets.symmetric(horizontal: inset),
-                  sliver: SliverGrid.builder(
-                    gridDelegate: _buildAnimeGridDelegate(context, inset),
-                    itemCount: items.length,
-                    itemBuilder: (context, i) {
-                      return AnimeCard(
-                        anime: items[i],
-                        heroPrefix: 'saved-$_selectedStatusId',
+                  sliver: ValueListenableBuilder<AnimeGridConfig>(
+                    valueListenable:
+                        SharedPreferencesService().gridLayoutNotifier,
+                    builder: (context, gridConfig, _) {
+                      return SliverGrid.builder(
+                        gridDelegate: buildAnimeGridDelegate(
+                          context,
+                          inset,
+                          config: gridConfig,
+                        ),
+                        itemCount: items.length,
+                        itemBuilder: (context, i) {
+                          return AnimeCard(
+                            anime: items[i],
+                            heroPrefix: 'saved-$_selectedStatusId',
+                            showScoreBadge: gridConfig.showScoreBadge,
+                            showTitle: gridConfig.showTitle,
+                            showSubtitle: gridConfig.showSubtitle,
+                            cardStyle: gridConfig.effectiveCardStyle,
+                            compact:
+                                gridConfig.density == AnimeGridDensity.compact,
+                          );
+                        },
                       );
                     },
                   ),
@@ -650,32 +734,6 @@ class _SavedScreenState extends State<SavedScreen> {
           ),
         );
       },
-    );
-  }
-
-  SliverGridDelegate _buildAnimeGridDelegate(
-    BuildContext context,
-    double inset,
-  ) {
-    final gridWidth = context.contentWidth - inset * 2;
-    const crossSpacing = 12.0;
-    final columns = context.layoutSize.isCompact
-        ? 2
-        : gridColumns(
-            gridWidth,
-            minTileWidth: 170,
-            maxColumns: 7,
-            spacing: crossSpacing,
-          );
-    final cardWidth = (gridWidth - crossSpacing * (columns - 1)) / columns;
-    final childAspectRatio =
-        cardWidth / (cardWidth / kPosterAspect + animeCardTextHeight(context));
-
-    return SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: columns,
-      mainAxisSpacing: 18,
-      crossAxisSpacing: crossSpacing,
-      childAspectRatio: childAspectRatio,
     );
   }
 
@@ -1153,6 +1211,86 @@ class _LibraryTabPill extends StatelessWidget {
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SavedSheetActionTile extends StatelessWidget {
+  const _SavedSheetActionTile({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBgColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.titleColor,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBgColor;
+  final String title;
+  final String subtitle;
+  final Color? titleColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: iconBgColor,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: iconColor, size: 20),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: titleColor ?? cs.onSurface,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.4),
+                size: 20,
+              ),
             ],
           ),
         ),

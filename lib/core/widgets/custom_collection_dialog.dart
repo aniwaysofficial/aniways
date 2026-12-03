@@ -9,14 +9,32 @@ import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 const Map<String, IconData> kCustomCollectionIcons = {
   'folder': Icons.folder_special_rounded,
   'star': Icons.star_rounded,
+  'favorite': Icons.favorite_rounded,
+  'bookmark': Icons.bookmark_rounded,
   'bolt': Icons.bolt_rounded,
   'auto_awesome': Icons.auto_awesome_rounded,
-  'theaters': Icons.theaters_rounded,
-  'music_note': Icons.music_note_rounded,
   'local_fire_department': Icons.local_fire_department_rounded,
+  'theaters': Icons.theaters_rounded,
+  'live_tv': Icons.live_tv_rounded,
+  'music_note': Icons.music_note_rounded,
+  'headphones': Icons.headphones_rounded,
   'mood': Icons.mood_rounded,
+  'sentiment_very_satisfied': Icons.sentiment_very_satisfied_rounded,
   'nightlight': Icons.nightlight_round,
+  'wb_sunny': Icons.wb_sunny_rounded,
   'sports_esports': Icons.sports_esports_rounded,
+  'sports_martial_arts': Icons.sports_martial_arts_rounded,
+  'shield': Icons.shield_rounded,
+  'rocket_launch': Icons.rocket_launch_rounded,
+  'psychology': Icons.psychology_rounded,
+  'visibility': Icons.visibility_rounded,
+  'coffee': Icons.coffee_rounded,
+  'eco': Icons.eco_rounded,
+  'pets': Icons.pets_rounded,
+  'diamond': Icons.diamond_rounded,
+  'emoji_events': Icons.emoji_events_rounded,
+  'schedule': Icons.schedule_rounded,
+  'explore': Icons.explore_rounded,
 };
 
 /// Resolves a stored [iconName] to its [IconData].
@@ -50,6 +68,7 @@ class _CreateOrEditCollectionSheetState
     extends State<_CreateOrEditCollectionSheet> {
   late final TextEditingController _nameController;
   late String _selectedIcon;
+  bool _iconsExpanded = false;
   bool _saving = false;
   String? _errorText;
 
@@ -60,6 +79,12 @@ class _CreateOrEditCollectionSheetState
     _selectedIcon = widget.existing?.iconName ?? 'folder';
     if (!kCustomCollectionIcons.containsKey(_selectedIcon)) {
       _selectedIcon = 'folder';
+    }
+    final selectedIndex = kCustomCollectionIcons.keys.toList().indexOf(
+      _selectedIcon,
+    );
+    if (selectedIndex >= 12) {
+      _iconsExpanded = true;
     }
   }
 
@@ -184,41 +209,125 @@ class _CreateOrEditCollectionSheetState
                   ),
                 ),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: kCustomCollectionIcons.entries.map((entry) {
-                    final selected = _selectedIcon == entry.key;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _selectedIcon = entry.key);
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? cs.primaryContainer
-                              : cs.surfaceContainerHighest
-                                  .withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(12),
-                          border: selected
-                              ? Border.all(color: cs.primary, width: 1.5)
-                              : null,
-                        ),
-                        child: Icon(
-                          entry.value,
-                          size: 20,
-                          color: selected
-                              ? cs.onPrimaryContainer
-                              : cs.onSurfaceVariant,
-                        ),
-                      ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const spacing = 8.0;
+                    final columns =
+                        ((constraints.maxWidth + spacing) / (44.0 + spacing))
+                            .floor()
+                            .clamp(5, 8);
+                    final entries = kCustomCollectionIcons.entries.toList();
+                    final collapsedCount = (columns * 2).clamp(
+                      1,
+                      entries.length,
                     );
-                  }).toList(),
+                    final visibleEntries = _iconsExpanded
+                        ? entries
+                        : entries.take(collapsedCount).toList();
+                    final hasMore = entries.length > collapsedCount;
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: columns,
+                                  crossAxisSpacing: spacing,
+                                  mainAxisSpacing: spacing,
+                                  childAspectRatio: 1,
+                                ),
+                            itemCount: visibleEntries.length,
+                            itemBuilder: (context, index) {
+                              final entry = visibleEntries[index];
+                              final selected = _selectedIcon == entry.key;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _selectedIcon = entry.key);
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? cs.primaryContainer
+                                        : cs.surfaceContainerHighest.withValues(
+                                            alpha: 0.6,
+                                          ),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: selected
+                                        ? Border.all(
+                                            color: cs.primary,
+                                            width: 1.5,
+                                          )
+                                        : null,
+                                  ),
+                                  child: Icon(
+                                    entry.value,
+                                    size: 20,
+                                    color: selected
+                                        ? cs.onPrimaryContainer
+                                        : cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        if (hasMore) ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.center,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(
+                                  () => _iconsExpanded = !_iconsExpanded,
+                                );
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _iconsExpanded
+                                          ? 'Show less'
+                                          : 'More icons (${entries.length - collapsedCount})',
+                                      style: TextStyle(
+                                        color: cs.primary,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      _iconsExpanded
+                                          ? Icons.keyboard_arrow_up_rounded
+                                          : Icons.keyboard_arrow_down_rounded,
+                                      size: 17,
+                                      color: cs.primary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ],
               const SizedBox(height: 20),

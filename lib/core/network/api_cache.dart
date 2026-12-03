@@ -165,11 +165,11 @@ class ApiCache {
   ) {
     // Block body on purpose: `remove` returns the very future we are still
     // building, and whenComplete would wait for it forever.
-    return _inFlight[key] ??= _fetchAndStore(key, fetch, policy).whenComplete(
-      () {
-        _inFlight.remove(key);
-      },
-    );
+    return _inFlight[key] ??= _fetchAndStore(key, fetch, policy)
+        .timeout(const Duration(seconds: 35))
+        .whenComplete(() {
+          _inFlight.remove(key);
+        });
   }
 
   Future<Map<String, dynamic>> _fetchAndStore(

@@ -13,6 +13,7 @@ import 'package:aniways/core/network/anilist_service.dart';
 import 'package:aniways/core/responsive.dart';
 import 'package:aniways/core/scroll/app_scroll.dart';
 import 'package:aniways/core/services/blurred_cover_service.dart';
+import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/theme/cover_palette.dart';
 import 'package:aniways/core/theme/genre_colors.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
@@ -2101,7 +2102,10 @@ class _InfoBody extends StatelessWidget {
                 leftInset: leftInset,
                 itemCount: d.characters.length,
                 itemBuilder: (_, i) =>
-                    DetailsCharacterCard(character: d.characters[i]),
+                    DetailsCharacterCard(
+                      character: d.characters[i],
+                      heroTag: 'char-${d.media.id}-${d.characters[i].id}',
+                    ),
               ),
             ),
 
@@ -2114,46 +2118,65 @@ class _InfoBody extends StatelessWidget {
               inset: inset,
               leftInset: leftInset,
               bleed: true,
-              child: _HScroll(
-                height: 120 / kPosterAspect + animeCardTextHeight(context) + 28,
-                inset: inset,
-                leftInset: leftInset,
-                itemCount: d.relations.length,
-                itemBuilder: (_, i) {
-                  final r = d.relations[i];
-                  return SizedBox(
-                    width: 120,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.primary.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            r.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: cs.primary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+              child: ValueListenableBuilder<AnimeGridConfig>(
+                valueListenable: SharedPreferencesService().gridLayoutNotifier,
+                builder: (context, gridConfig, _) {
+                  final cardStyle = gridConfig.effectiveCardStyle;
+                  final rowHeight =
+                      120 / kPosterAspect +
+                      animeCardTextHeight(
+                        context,
+                        showTitle: gridConfig.showTitle,
+                        showSubtitle: gridConfig.showSubtitle,
+                        cardStyle: cardStyle,
+                      ) +
+                      28;
+                  return _HScroll(
+                    height: rowHeight,
+                    inset: inset,
+                    leftInset: leftInset,
+                    itemCount: d.relations.length,
+                    itemBuilder: (_, i) {
+                      final r = d.relations[i];
+                      return SizedBox(
+                        width: 120,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.primary.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                r.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: cs.primary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
-                          ),
+                            const SizedBox(height: 6),
+                            AnimeCard(
+                              anime: r.media,
+                              width: 120,
+                              heroPrefix: 'details-related-${anime.id}',
+                              showScoreBadge: gridConfig.showScoreBadge,
+                              showTitle: gridConfig.showTitle,
+                              showSubtitle: gridConfig.showSubtitle,
+                              cardStyle: cardStyle,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 6),
-                        AnimeCard(
-                          anime: r.media,
-                          width: 120,
-                          heroPrefix: 'details-related-${anime.id}',
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   );
                 },
               ),
@@ -2168,16 +2191,34 @@ class _InfoBody extends StatelessWidget {
               inset: inset,
               leftInset: leftInset,
               bleed: true,
-              child: _HScroll(
-                height: 120 / kPosterAspect + animeCardTextHeight(context),
-                inset: inset,
-                leftInset: leftInset,
-                itemCount: d.recommendations.length,
-                itemBuilder: (_, i) => AnimeCard(
-                  anime: d.recommendations[i].media,
-                  width: 120,
-                  heroPrefix: 'details-rec-${anime.id}',
-                ),
+              child: ValueListenableBuilder<AnimeGridConfig>(
+                valueListenable: SharedPreferencesService().gridLayoutNotifier,
+                builder: (context, gridConfig, _) {
+                  final cardStyle = gridConfig.effectiveCardStyle;
+                  final rowHeight =
+                      120 / kPosterAspect +
+                      animeCardTextHeight(
+                        context,
+                        showTitle: gridConfig.showTitle,
+                        showSubtitle: gridConfig.showSubtitle,
+                        cardStyle: cardStyle,
+                      );
+                  return _HScroll(
+                    height: rowHeight,
+                    inset: inset,
+                    leftInset: leftInset,
+                    itemCount: d.recommendations.length,
+                    itemBuilder: (_, i) => AnimeCard(
+                      anime: d.recommendations[i].media,
+                      width: 120,
+                      heroPrefix: 'details-rec-${anime.id}',
+                      showScoreBadge: gridConfig.showScoreBadge,
+                      showTitle: gridConfig.showTitle,
+                      showSubtitle: gridConfig.showSubtitle,
+                      cardStyle: cardStyle,
+                    ),
+                  );
+                },
               ),
             ),
         ],
@@ -2288,6 +2329,7 @@ class _HScroll extends StatelessWidget {
         height: height,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
           physics: const AppScrollPhysics(),
           padding: EdgeInsets.fromLTRB(leftInset ?? inset, 0, inset, 0),
           itemCount: itemCount,

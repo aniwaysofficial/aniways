@@ -13,8 +13,9 @@ import 'package:aniways/core/network/extractor_service.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
 import 'package:aniways/models/anime_media.dart';
 import 'package:aniways/navigation/main_navigation.dart'
-    show FullBleedScreen, MainNavigation;
+    show FullBleedScreen, MainNavigation, pushFullScreen;
 import 'package:aniways/providers/watch_provider.dart';
+import 'package:aniways/screens/details/anime_details_screen.dart';
 
 import 'player_controls.dart';
 
@@ -131,9 +132,10 @@ class AnimePlayerScreen extends StatefulWidget implements FullBleedScreen {
       nav = Navigator.of(context, rootNavigator: true);
     }
 
+    AnimeMedia? selectedAnime;
     try {
-      await nav.push<void>(
-        PageRouteBuilder<void>(
+      selectedAnime = await nav.push<AnimeMedia?>(
+        PageRouteBuilder<AnimeMedia?>(
           opaque: true,
           transitionDuration: const Duration(milliseconds: 200),
           reverseTransitionDuration: const Duration(milliseconds: 200),
@@ -153,6 +155,13 @@ class AnimePlayerScreen extends StatefulWidget implements FullBleedScreen {
       );
     } finally {
       MainNavigation.hideNavRail.value = false;
+    }
+
+    if (selectedAnime != null && nav.mounted) {
+      await pushFullScreen<void>(
+        nav.context,
+        AnimeDetailsScreen(anime: selectedAnime),
+      );
     }
   }
 
@@ -231,8 +240,7 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
-      widget.wp.betterPlayerController?.pause();
-      widget.wp.isPlayingNotifier.value = false;
+      widget.wp.pause();
       try {
         WakelockPlus.disable();
       } catch (_) {}
@@ -263,21 +271,22 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen>
     final screenAspect = size.width / (size.height > 0 ? size.height : 1.0);
     wp.updateScreenAspect(screenAspect);
 
-    if (!_hasInitialStreamLoaded &&
-        wp.state == WatchState.playing &&
-        wp.betterPlayerController != null) {
-      _hasInitialStreamLoaded = true;
-    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: wp.isInitializedNotifier,
+      builder: (context, isInitialized, _) {
+        if (!_hasInitialStreamLoaded &&
+            wp.state == WatchState.playing &&
+            wp.betterPlayerController != null &&
+            isInitialized) {
+          _hasInitialStreamLoaded = true;
+        }
 
-    // Only show full-screen artwork splash on cold start entry.
-    // Subsequent in-player stream switches (e.g. Sub -> Dub, server switch)
-    // stay in the player theater with standard center buffering loader.
-    final showInitialSplash = !_hasInitialStreamLoaded &&
-        (wp.state == WatchState.loadingStream ||
-            wp.state == WatchState.loading ||
-            wp.betterPlayerController == null);
+        // Only show full-screen artwork splash on cold start entry until
+        // the player is actually initialized and ready to render frames.
+        final showInitialSplash =
+            !_hasInitialStreamLoaded && wp.state != WatchState.error;
 
-    return PopScope(
+        return PopScope(
       canPop: true,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
@@ -439,8 +448,9 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen>
                 ),
               ),
 
-            // 4. Custom Aniways Player Controls (active when playing or switching streams in-player)
-            if ((wp.state == WatchState.playing || _hasInitialStreamLoaded) &&
+            // 4. Custom Aniways Player Controls (active once initialized or when switching streams in-player)
+            if (((wp.state == WatchState.playing && isInitialized) ||
+                    _hasInitialStreamLoaded) &&
                 wp.state != WatchState.error)
               PlayerControls(
                 wp: wp,
@@ -452,10 +462,18 @@ class _AnimePlayerScreenState extends State<AnimePlayerScreen>
                     Navigator.of(context).pop();
                   }
                 },
+                onOpenAnime: (target) {
+                  _handleExit();
+                  if (context.mounted) {
+                    Navigator.of(context).pop(target);
+                  }
+                },
               ),
           ],
         ),
       ),
+    );
+      },
     );
   }
 }

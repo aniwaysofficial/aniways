@@ -65,9 +65,11 @@ class _TabNavObserver extends NavigatorObserver {
   _TabNavObserver();
 
   final List<PageRoute> _pageStack = [];
+  final List<Route> _popupRoutes = [];
 
   PageRoute? get currentPage => _pageStack.lastOrNull;
-  bool get canPop => _pageStack.length > 1;
+  bool get hasSubPage => _pageStack.length > 1;
+  bool get canPop => _pageStack.length > 1 || _popupRoutes.isNotEmpty;
 
   void _notify() {
     final state = _MainNavigationState._activeState;
@@ -87,6 +89,11 @@ class _TabNavObserver extends NavigatorObserver {
       if (previousRoute != null) {
         _notify();
       }
+    } else {
+      _popupRoutes.add(route);
+      if (previousRoute != null) {
+        _notify();
+      }
     }
   }
 
@@ -98,6 +105,8 @@ class _TabNavObserver extends NavigatorObserver {
       _pageStack.remove(route);
       MainNavigation.removeRouteRailTheme(route);
       _notify();
+    } else if (_popupRoutes.remove(route)) {
+      _notify();
     }
   }
 
@@ -108,6 +117,8 @@ class _TabNavObserver extends NavigatorObserver {
     if (route is PageRoute) {
       _pageStack.remove(route);
       MainNavigation.removeRouteRailTheme(route);
+      _notify();
+    } else if (_popupRoutes.remove(route)) {
       _notify();
     }
   }
@@ -404,12 +415,13 @@ class _MainNavigationState extends State<MainNavigation> {
   final _visited = <int>{0};
   int _index = 0;
 
+  bool get _hasSubPage => _observers[_index].hasSubPage;
   bool get _canPop => _observers[_index].canPop;
 
   void _updateNavPill() {
     if (!mounted) return;
     final isWide = context.hasSideNav;
-    final show = !isWide && !_canPop;
+    final show = !isWide && !_hasSubPage;
     if (MainNavigation.navPillVisible.value != show) {
       MainNavigation.navPillVisible.value = show;
     }
@@ -451,8 +463,11 @@ class _MainNavigationState extends State<MainNavigation> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _updateNavPill();
-    _updateRailTheme();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _updateNavPill();
+      _updateRailTheme();
+    });
   }
 
   Future<void> _checkStartupUpdate() async {
@@ -506,7 +521,7 @@ class _MainNavigationState extends State<MainNavigation> {
     final isWide = context.hasSideNav;
 
     // Ensure nav pill visibility stays synchronized across rotation/fold/resize
-    final showNavPill = !isWide && !_canPop;
+    final showNavPill = !isWide && !_hasSubPage;
     if (MainNavigation.navPillVisible.value != showNavPill) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && MainNavigation.navPillVisible.value != showNavPill) {

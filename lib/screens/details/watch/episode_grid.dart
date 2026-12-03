@@ -19,7 +19,7 @@ import 'episode_watch_options_sheet.dart';
 
 /// Renders the episode collection with chunked ranges, watched progress,
 /// and support for lazy list and compact grid views.
-class EpisodeViewSection extends StatelessWidget {
+class EpisodeViewSection extends StatefulWidget {
   const EpisodeViewSection({
     super.key,
     required this.wp,
@@ -35,10 +35,152 @@ class EpisodeViewSection extends StatelessWidget {
   final double bottom;
   final bool isEmbeddedInTwoPane;
 
+  @override
+  State<EpisodeViewSection> createState() => _EpisodeViewSectionState();
+}
+
+class _EpisodeViewSectionState extends State<EpisodeViewSection> {
+  ScrollController? _scrollController;
+  final GlobalKey _selectedItemKey = GlobalKey();
+
+  int? _lastScrolledEpisodeNumber;
+  int? _lastScrolledChunkIndex;
+  EpisodeViewMode? _lastScrolledViewMode;
+  bool _scrollScheduled = false;
+
+  WatchProvider get wp => widget.wp;
+  AnimeMedia get anime => widget.anime;
+  Color get accent => widget.accent;
+  double get bottom => widget.bottom;
+
+  @override
+  void dispose() {
+    _scrollController?.dispose();
+    super.dispose();
+  }
+
   int _calculateColumns(double availableWidth) {
     if (availableWidth >= 800) return 4;
     if (availableWidth >= 520) return 3;
     return 2;
+  }
+
+  double _computeTargetOffset(
+    int selectedIndex,
+    double maxWidth,
+    EpisodeViewMode viewMode,
+  ) {
+    // Header height when ChunkSelector (36px + 10px bottom padding) is shown.
+    final headerOffset = wp.totalChunks > 1 ? 46.0 : 0.0;
+
+    switch (viewMode) {
+      case EpisodeViewMode.cards:
+        const hPadding = 16.0;
+        const crossSpacing = 10.0;
+        final availableWidth = maxWidth - (hPadding * 2);
+        final columns = _calculateColumns(availableWidth);
+        final cardWidth =
+            (availableWidth - (crossSpacing * (columns - 1))) / columns;
+        final mainAxisExtent = (cardWidth * 9.0 / 16.0) + 48.0;
+        final row = selectedIndex ~/ columns;
+        return row == 0
+            ? 0.0
+            : headerOffset + 6.0 + row * (mainAxisExtent + 10.0) - 12.0;
+      case EpisodeViewMode.compact:
+        const hPadding = 16.0;
+        const maxCrossAxisExtent = 72.0;
+        const crossAxisSpacing = 8.0;
+        final availableWidth = maxWidth - (hPadding * 2);
+        final columns =
+            (availableWidth / (maxCrossAxisExtent + crossAxisSpacing))
+                .ceil()
+                .clamp(1, 1000);
+        final row = selectedIndex ~/ columns;
+        return row == 0 ? 0.0 : headerOffset + 6.0 + row * (48.0 + 8.0) - 12.0;
+      case EpisodeViewMode.list:
+        return selectedIndex == 0
+            ? 0.0
+            : headerOffset + 4.0 + selectedIndex * 104.0 - 12.0;
+    }
+  }
+
+  void _ensureControllerAndSync(
+    List<EpisodeItem> episodes,
+    double maxWidth,
+  ) {
+    final currentNum = wp.currentEpisode?.number;
+    final chunkIndex = wp.selectedChunkIndex;
+    final viewMode = wp.viewMode;
+
+    if (_scrollController == null) {
+      var initialOffset = 0.0;
+      if (currentNum != null) {
+        final selectedIndex = episodes.indexWhere((e) => e.number == currentNum);
+        if (selectedIndex >= 0) {
+          initialOffset = _computeTargetOffset(selectedIndex, maxWidth, viewMode);
+          _lastScrolledEpisodeNumber = currentNum;
+          _lastScrolledChunkIndex = chunkIndex;
+          _lastScrolledViewMode = viewMode;
+        }
+      }
+      _scrollController = ScrollController(initialScrollOffset: initialOffset);
+      if (viewMode == EpisodeViewMode.list && initialOffset > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = _selectedItemKey.currentContext;
+          if (mounted && ctx != null) {
+            Scrollable.ensureVisible(
+              ctx,
+              alignment: 0.15,
+              duration: Duration.zero,
+            );
+          }
+        });
+      }
+      return;
+    }
+
+    if (currentNum == null) return;
+    if (_lastScrolledEpisodeNumber == currentNum &&
+        _lastScrolledChunkIndex == chunkIndex &&
+        _lastScrolledViewMode == viewMode) {
+      return;
+    }
+
+    final selectedIndex = episodes.indexWhere((e) => e.number == currentNum);
+    if (selectedIndex < 0) return;
+
+    if (_scrollScheduled) return;
+    _scrollScheduled = true;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollScheduled = false;
+      final ctrl = _scrollController;
+      if (!mounted || ctrl == null || !ctrl.hasClients) return;
+
+      final pos = ctrl.position;
+      if (!pos.hasContentDimensions) return;
+
+      _lastScrolledEpisodeNumber = currentNum;
+      _lastScrolledChunkIndex = chunkIndex;
+      _lastScrolledViewMode = viewMode;
+
+      final clamped = _computeTargetOffset(selectedIndex, maxWidth, viewMode)
+          .clamp(0.0, pos.maxScrollExtent);
+      ctrl.jumpTo(clamped);
+
+      if (viewMode == EpisodeViewMode.list) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = _selectedItemKey.currentContext;
+          if (mounted && ctx != null) {
+            Scrollable.ensureVisible(
+              ctx,
+              alignment: 0.15,
+              duration: Duration.zero,
+            );
+          }
+        });
+      }
+    });
   }
 
   void _playEpisode(BuildContext context, EpisodeItem ep) async {
@@ -130,7 +272,9 @@ class EpisodeViewSection extends StatelessWidget {
         }
         return LayoutBuilder(
           builder: (context, constraints) {
+            _ensureControllerAndSync(episodes, constraints.maxWidth);
             return CustomScrollView(
+              controller: _scrollController,
               physics: const BouncingScrollPhysics(),
               slivers: [
                 // ── Range chunking tabs (for shows with >25 episodes) ──
@@ -142,24 +286,44 @@ class EpisodeViewSection extends StatelessWidget {
                     ),
                   ),
 
-                switch (wp.viewMode) {
-                  EpisodeViewMode.list =>
-                    _buildSliverList(context, episodes, bottom, downloads),
-                  EpisodeViewMode.cards => _buildSliverCards(
-                    context,
-                    episodes,
-                    constraints.maxWidth,
-                    bottom,
-                    downloads,
-                  ),
-                  EpisodeViewMode.compact =>
-                    _buildSliverCompact(context, episodes, bottom, downloads),
-                },
+                if (wp.isLoadingChunkMetadata)
+                  _buildChunkLoadingSkeleton(bottom)
+                else
+                  switch (wp.viewMode) {
+                    EpisodeViewMode.list =>
+                      _buildSliverList(context, episodes, bottom, downloads),
+                    EpisodeViewMode.cards => _buildSliverCards(
+                      context,
+                      episodes,
+                      constraints.maxWidth,
+                      bottom,
+                      downloads,
+                    ),
+                    EpisodeViewMode.compact =>
+                      _buildSliverCompact(context, episodes, bottom, downloads),
+                  },
               ],
             );
           },
         );
       },
+    );
+  }
+
+  Widget _buildChunkLoadingSkeleton(double bottom) {
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(16, 6, 16, bottom + 24),
+      sliver: SliverList.list(
+        children: const [
+          AnimeTileSkeleton(isFirst: true),
+          SizedBox(height: 8),
+          AnimeTileSkeleton(),
+          SizedBox(height: 8),
+          AnimeTileSkeleton(),
+          SizedBox(height: 8),
+          AnimeTileSkeleton(isLast: true),
+        ],
+      ),
     );
   }
 
@@ -228,6 +392,7 @@ class EpisodeViewSection extends StatelessWidget {
           final percent = wp.watchedPercentages[ep.number];
 
           return _EpisodeTile(
+            key: isSelected ? _selectedItemKey : null,
             ep: ep,
             anime: anime,
             isSelected: isSelected,
@@ -379,6 +544,7 @@ class ChunkSelector extends StatelessWidget {
 
 class _EpisodeTile extends StatelessWidget {
   const _EpisodeTile({
+    super.key,
     required this.ep,
     required this.anime,
     required this.isSelected,
@@ -408,13 +574,38 @@ class _EpisodeTile extends StatelessWidget {
     return '${m}m';
   }
 
+  static const _fullToShortMonths = <String, String>{
+    'January': 'Jan',
+    'February': 'Feb',
+    'March': 'Mar',
+    'April': 'Apr',
+    'June': 'Jun',
+    'July': 'Jul',
+    'August': 'Aug',
+    'September': 'Sep',
+    'October': 'Oct',
+    'November': 'Nov',
+    'December': 'Dec',
+  };
+
   String? _formatAirDate(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
-    final dt = DateTime.tryParse(raw.trim());
+    final trimmed = raw.trim();
+    final dt = DateTime.tryParse(trimmed);
     if (dt != null) {
-      return formatShortDate(dt);
+      final m = (dt.month >= 1 && dt.month <= 12)
+          ? kShortMonths[dt.month - 1]
+          : '';
+      return '$m ${dt.day}, ${dt.year}';
     }
-    return raw.trim();
+    var shortened = trimmed;
+    for (final entry in _fullToShortMonths.entries) {
+      if (shortened.startsWith(entry.key)) {
+        shortened = shortened.replaceFirst(entry.key, entry.value);
+        break;
+      }
+    }
+    return shortened;
   }
 
   @override
@@ -496,15 +687,29 @@ class _EpisodeTile extends StatelessWidget {
                               fit: StackFit.expand,
                               children: [
                                 if (imageUrl != null)
-                                  CachedNetworkImage(
-                                    imageUrl: imageUrl,
-                                    cacheManager:
-                                        ImageCacheService.animeImageCache,
-                                    memCacheWidth: 280,
-                                    fit: BoxFit.cover,
-                                    placeholder: (_, _) =>
-                                        const Skeleton(radius: 0),
-                                    errorWidget: (_, _, _) => Container(
+                                  Positioned.fill(
+                                    child: CachedNetworkImage(
+                                      imageUrl: imageUrl,
+                                      cacheManager:
+                                          ImageCacheService.animeImageCache,
+                                      memCacheWidth: 280,
+                                      fit: BoxFit.cover,
+                                      placeholder: (_, _) =>
+                                          const Skeleton(radius: 0),
+                                      errorWidget: (_, _, _) => Container(
+                                        color: cs.surfaceContainerHighest,
+                                        child: Icon(
+                                          Icons.movie_rounded,
+                                          color: cs.onSurfaceVariant
+                                              .withValues(alpha: 0.6),
+                                          size: 28,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Positioned.fill(
+                                    child: Container(
                                       color: cs.surfaceContainerHighest,
                                       child: Icon(
                                         Icons.movie_rounded,
@@ -512,16 +717,6 @@ class _EpisodeTile extends StatelessWidget {
                                             .withValues(alpha: 0.6),
                                         size: 28,
                                       ),
-                                    ),
-                                  )
-                                else
-                                  Container(
-                                    color: cs.surfaceContainerHighest,
-                                    child: Icon(
-                                      Icons.movie_rounded,
-                                      color: cs.onSurfaceVariant
-                                          .withValues(alpha: 0.6),
-                                      size: 28,
                                     ),
                                   ),
 
@@ -577,7 +772,7 @@ class _EpisodeTile extends StatelessWidget {
                               ),
                             ),
                             // Watched Progress Bar (flush along the bottom)
-                            if (!isSelected &&
+                            if ((isCompleted || !isSelected) &&
                                 watchedPercent != null &&
                                 watchedPercent! > 0)
                               Positioned(
@@ -758,14 +953,18 @@ class _EpisodeTile extends StatelessWidget {
                                 Row(
                                   children: [
                                     if (formattedAirDate != null) ...[
-                                      Text(
-                                        formattedAirDate,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              fontSize: 11,
-                                              color: cs.onSurfaceVariant
-                                                  .withValues(alpha: 0.75),
-                                            ),
+                                      Flexible(
+                                        child: Text(
+                                          formattedAirDate,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                fontSize: 11,
+                                                color: cs.onSurfaceVariant
+                                                    .withValues(alpha: 0.75),
+                                              ),
+                                        ),
                                       ),
                                       if (timeLabel.isNotEmpty) ...[
                                         Padding(
@@ -783,6 +982,7 @@ class _EpisodeTile extends StatelessWidget {
                                         ),
                                         Text(
                                           timeLabel,
+                                          maxLines: 1,
                                           style: theme.textTheme.bodySmall
                                               ?.copyWith(
                                                 fontSize: 11,

@@ -16,13 +16,16 @@ import 'package:aniways/core/database/repositories/watch_repository.dart';
 import 'package:aniways/core/device_control.dart';
 import 'package:aniways/core/extensions/manager/extension_manager.dart';
 import 'package:aniways/core/logger.dart';
+import 'package:aniways/core/network/anilist_service.dart';
 import 'package:aniways/core/network/extractor_service.dart';
 import 'package:aniways/core/network/network_utils.dart';
+import 'package:aniways/core/network/taizen_skip_service.dart';
 import 'package:aniways/core/storage/shared_preferences_service.dart';
 export 'package:aniways/core/storage/shared_preferences_service.dart'
     show EpisodeViewMode;
 import 'package:aniways/core/subtitles/ass_converter.dart';
 import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
+import 'package:aniways/models/anime_details.dart';
 import 'package:aniways/models/anime_media.dart';
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -96,20 +99,59 @@ class WatchProvider extends ChangeNotifier {
     _initExtensionListener();
   }
 
+  List<ProviderInfo> _filterAndSortProviders(
+    List<ProviderInfo> allProviders,
+    AnimeMedia anime,
+  ) {
+    final adultEnabled = _prefs.enableAdultContent;
+    final isAnimeAdult = anime.isAdult;
+    final filtered = allProviders.where((p) {
+      if (p.isAdult && (!adultEnabled || !isAnimeAdult)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    if (isAnimeAdult && adultEnabled) {
+      filtered.sort((a, b) {
+        if (a.isAdult && !b.isAdult) return -1;
+        if (!a.isAdult && b.isAdult) return 1;
+        return 0;
+      });
+    }
+    return filtered;
+  }
+
   void _initExtensionListener() {
     hasExtensionsInstalled = extensionManager.hasInstalledExtensions;
     _extensionSubscription = extensionManager.dbRepository
         .watchInstalledExtensions()
         .listen((extensions) {
-      if (_isDisposed) return;
-      hasExtensionsInstalled = extensions.isNotEmpty;
-      if (state == WatchState.noExtensions) {
-        final anyEnabled = extensions.any((e) => e.isEnabled);
-        if (anyEnabled) {
-          retry();
-        }
-      }
-    });
+          if (_isDisposed) return;
+          hasExtensionsInstalled = extensions.isNotEmpty;
+          final enabled = extensions
+              .where((e) => e.isEnabled)
+              .map((e) => e.toProviderInfo())
+              .toList();
+
+          if (state == WatchState.noExtensions) {
+            if (enabled.isNotEmpty) {
+              retry();
+            }
+            return;
+          }
+
+          if (_anime != null && !isOfflineMode) {
+            availableProviders = _filterAndSortProviders(enabled, _anime!);
+            if (availableProviders.isEmpty && currentProviderEpisodes == null) {
+              state = WatchState.noExtensions;
+              errorMessage = !hasExtensionsInstalled
+                  ? 'No source extensions installed.'
+                  : 'All installed source extensions are disabled.';
+            }
+            notifyListeners();
+          }
+        });
   }
 
   bool isOfflineMode = false;
@@ -123,10 +165,55 @@ class WatchProvider extends ChangeNotifier {
   bool get canSwitchToDub =>
       hasOfflineNetworkBlock ? currentEpHasOfflineDub : hasDub;
 
+  List<PlayerAsmsAudioTrack> get availableEmbeddedAudioTracks =>
+      betterPlayerController?.betterPlayerAsmsAudioTracks ?? const [];
+
+  PlayerAsmsAudioTrack? get selectedEmbeddedAudioTrack =>
+      betterPlayerController?.betterPlayerAsmsAudioTrack;
+
+  bool get hasMultiEmbeddedAudio => availableEmbeddedAudioTracks.length > 1;
+
+  String get currentEmbeddedAudioLabel {
+    final t = selectedEmbeddedAudioTrack;
+    if (t == null) return selectedAudio == StreamAudio.dub ? 'DUB' : 'SUB';
+    final label = t.label?.trim();
+    if (label != null && label.isNotEmpty) return label;
+    final lang = t.language?.trim();
+    if (lang != null && lang.isNotEmpty) return lang.toUpperCase();
+    return selectedAudio == StreamAudio.dub ? 'DUB' : 'SUB';
+  }
+
+  void setEmbeddedAudioTrack(PlayerAsmsAudioTrack track) {
+    final ctrl = betterPlayerController;
+    if (ctrl == null) return;
+    try {
+      ctrl.setAudioTrack(track);
+      final label = track.label?.trim();
+      final lang = track.language?.trim();
+      final pref = (label != null && label.isNotEmpty)
+          ? label
+          : (lang != null && lang.isNotEmpty ? lang : null);
+      _preferredStreamAudio = pref;
+      _embeddedAudioTrackApplied = true;
+      if (pref != null && _anime != null) {
+        _prefs.setPreferredStreamAudio(_anime!.id, pref);
+      }
+      final display = (label != null && label.isNotEmpty)
+          ? label
+          : (lang != null && lang.isNotEmpty ? lang.toUpperCase() : 'Audio');
+      showHudNotice('Audio: $display', Icons.audiotrack_rounded);
+      notifyListeners();
+    } catch (e) {
+      log.w('Failed to set embedded audio track: $e');
+    }
+  }
+
   // ── Per-anime playback preference overrides ───────────────────────────
   String? _preferredServer;
   String? _preferredQuality;
   String? _preferredSubtitleTrack;
+  String? _preferredStreamAudio;
+  bool _embeddedAudioTrackApplied = false;
 
   // ── Probed Provider Episodes Cache (for per-anime Sub/Dub availability) ──
   final Map<String, ProviderEpisodes?> _probedProviderEpisodes = {};
@@ -190,6 +277,8 @@ class WatchProvider extends ChangeNotifier {
 
   bool isReversed = false;
   int selectedChunkIndex = 0;
+  bool isLoadingChunkMetadata = false;
+  int _chunkLoadToken = 0;
   static const int chunkSize = 25;
 
   // ── ValueNotifiers for High-Frequency Playback Ticks ──────────────────
@@ -203,11 +292,13 @@ class WatchProvider extends ChangeNotifier {
   final ValueNotifier<bool> isFullScreenNotifier = ValueNotifier(false);
   final ValueNotifier<bool> showSkipIntroNotifier = ValueNotifier(false);
   final ValueNotifier<bool> showSkipOutroNotifier = ValueNotifier(false);
+  final ValueNotifier<bool> showSkipRecapNotifier = ValueNotifier(false);
   final ValueNotifier<bool> isControlsLockedNotifier = ValueNotifier(false);
   final ValueNotifier<bool> isSpeedBoostedNotifier = ValueNotifier(false);
   final ValueNotifier<double> volumeNotifier = ValueNotifier(1.0);
   final ValueNotifier<double> brightnessNotifier = ValueNotifier(1.0);
   final ValueNotifier<int?> autoNextCountdownNotifier = ValueNotifier(null);
+  final ValueNotifier<bool> isPlaybackEndedNotifier = ValueNotifier(false);
   final ValueNotifier<({String text, IconData icon})?> hudNoticeNotifier =
       ValueNotifier(null);
   Timer? _hudNoticeTimer;
@@ -222,6 +313,7 @@ class WatchProvider extends ChangeNotifier {
       }
     });
   }
+
   @override
   void notifyListeners() {
     if (_isDisposed) return;
@@ -297,19 +389,36 @@ class WatchProvider extends ChangeNotifier {
     }
   }
 
+  void _safePauseController(BetterPlayerController? controller) {
+    if (controller == null) return;
+    try {
+      if (controller.isVideoInitialized() == true) {
+        controller.pause();
+      }
+    } catch (e) {
+      log.w('Error pausing player controller: $e');
+    }
+  }
+
   void _disposePlayerController() {
     _flushWatchTime(syncTimerAfter: false);
     _targetSeekPosition = null;
     _lastSeekTime = null;
     bufferedNotifier.value = Duration.zero;
+    isPlaybackEndedNotifier.value = false;
     showSkipIntroNotifier.value = false;
     showSkipOutroNotifier.value = false;
+    showSkipRecapNotifier.value = false;
     final oldController = betterPlayerController;
     betterPlayerController = null;
     if (oldController != null) {
       try {
         oldController.removeEventsListener(_onPlayerEvent);
-        oldController.pause();
+      } catch (e) {
+        log.w('Error removing player events listener: $e');
+      }
+      _safePauseController(oldController);
+      try {
         oldController.dispose(forceDispose: true);
       } catch (e) {
         log.w('Error disposing player controller: $e');
@@ -318,8 +427,59 @@ class WatchProvider extends ChangeNotifier {
     _playerKeyVersion++;
     _safeNotifyListeners();
   }
+
   bool _introDismissed = false;
   bool _outroDismissed = false;
+  bool _recapDismissed = false;
+  bool _autoNextTriggered = false;
+  bool _autoNextDismissed = false;
+  TimeRange? _taizenIntro;
+  TimeRange? _taizenOutro;
+  TimeRange? _taizenRecap;
+
+  /// Effective intro range: provider timestamp first, Taizen fallback.
+  TimeRange? get effectiveIntro => watchResult?.intro ?? _taizenIntro;
+
+  /// Effective outro range: provider timestamp first, Taizen fallback.
+  TimeRange? get effectiveOutro => watchResult?.outro ?? _taizenOutro;
+
+  /// Effective recap range from Taizen.
+  TimeRange? get effectiveRecap => _taizenRecap;
+
+  void _loadTaizenSkipTimes(int anilistId, int episodeNumber, int requestId) {
+    final cached = TaizenSkipService.instance.getCached(
+      anilistId,
+      episodeNumber,
+    );
+    if (cached != null) {
+      _taizenIntro = cached.intro;
+      _taizenOutro = cached.outro;
+      _taizenRecap = cached.recap;
+      return;
+    }
+    _taizenIntro = null;
+    _taizenOutro = null;
+    _taizenRecap = null;
+    unawaited(
+      TaizenSkipService.instance
+          .getSkipTimes(
+            anilistId,
+            episodeNumber,
+            isCompleted: _anime?.isCompleted ?? false,
+            nextAiringAtSec: _anime?.nextAiring?.airingAt,
+          )
+          .then((res) {
+            if (_isDisposed || requestId != _currentRequestId || res == null) {
+              return;
+            }
+            _taizenIntro = res.intro;
+            _taizenOutro = res.outro;
+            _taizenRecap = res.recap;
+            _safeNotifyListeners();
+          }),
+    );
+  }
+
   bool _hasRecordedPlaybackStart = false;
   Duration? _targetSeekPosition;
   DateTime? _lastSeekTime;
@@ -353,14 +513,100 @@ class WatchProvider extends ChangeNotifier {
     return (total / chunkSize).ceil();
   }
 
-  /// Episodes for current range chunk
+  /// Episodes for current range chunk (enriched with Taizen metadata when cached).
   List<EpisodeItem> get chunkedEpisodes {
     final fullList = episodes;
-    if (fullList.length <= chunkSize) return fullList;
+    final List<EpisodeItem> slice;
+    if (fullList.length <= chunkSize) {
+      slice = fullList;
+    } else {
+      final start = (selectedChunkIndex * chunkSize).clamp(0, fullList.length);
+      final end = ((selectedChunkIndex + 1) * chunkSize).clamp(
+        0,
+        fullList.length,
+      );
+      slice = fullList.sublist(start, end);
+    }
 
-    final start = (selectedChunkIndex * chunkSize).clamp(0, fullList.length);
-    final end = ((selectedChunkIndex + 1) * chunkSize).clamp(0, fullList.length);
-    return fullList.sublist(start, end);
+    if (slice.isEmpty || _anime == null) return slice;
+    _prefetchTaizenForSlice(slice);
+    return slice.map(_enrichEpisodeWithTaizen).toList(growable: false);
+  }
+
+  final Set<String> _taizenChunkPrefetching = {};
+
+  void _prefetchTaizenForSlice(List<EpisodeItem> slice) {
+    final animeId = _anime?.id;
+    if (animeId == null || slice.isEmpty) return;
+
+    final epNumbers = slice.map((e) => e.number);
+    if (TaizenSkipService.instance.arePagesCached(animeId, epNumbers)) {
+      return;
+    }
+
+    final key = '${animeId}_${slice.first.number}_${slice.last.number}';
+    if (!_taizenChunkPrefetching.add(key)) return;
+
+    unawaited(
+      TaizenSkipService.instance
+          .fetchPagesForEpisodes(
+            animeId,
+            epNumbers,
+            isCompleted: _anime?.isCompleted ?? false,
+            nextAiringAtSec: _anime?.nextAiring?.airingAt,
+          )
+          .then((fetched) {
+            _taizenChunkPrefetching.remove(key);
+            if (fetched && !_isDisposed && _anime?.id == animeId) {
+              _safeNotifyListeners();
+            }
+          })
+          .catchError((_) {
+            _taizenChunkPrefetching.remove(key);
+          }),
+    );
+  }
+
+  static final RegExp _specialEpisodeTitlePattern = RegExp(
+    r'\b\d+\.5\b|\b(?:OVA|ONA|Special|Recap)\b',
+    caseSensitive: false,
+  );
+
+  EpisodeItem _enrichEpisodeWithTaizen(EpisodeItem ep) {
+    if (ep.recap || _specialEpisodeTitlePattern.hasMatch(ep.title)) {
+      return ep;
+    }
+    final animeId = _anime?.id;
+    if (animeId == null) return ep;
+    final t = TaizenSkipService.instance.getCachedEpisode(animeId, ep.number);
+    if (t == null) return ep;
+
+    final title = (t.title != null && t.title!.isNotEmpty)
+        ? t.title!
+        : ep.title;
+    final image = (t.image != null && t.image!.isNotEmpty)
+        ? t.image!
+        : ep.image;
+    final description = (t.overview != null && t.overview!.isNotEmpty)
+        ? t.overview!
+        : ep.description;
+    final airDate = (t.airDateIso != null && t.airDateIso!.isNotEmpty)
+        ? t.airDateIso!
+        : ep.airDate;
+    final duration = t.durationSeconds ?? ep.duration;
+
+    return EpisodeItem(
+      id: ep.id,
+      number: ep.number,
+      title: title,
+      audio: ep.audio,
+      filler: ep.filler,
+      recap: ep.recap,
+      duration: duration,
+      airDate: airDate,
+      image: image,
+      description: description,
+    );
   }
 
   bool get hasDub => currentProviderEpisodes?.hasDub ?? false;
@@ -369,12 +615,16 @@ class WatchProvider extends ChangeNotifier {
   bool get hasNextEpisode {
     if (currentEpisode == null) return false;
     final nextNum = currentEpisode!.number + 1;
-    final list = allEpisodesForAudio;
-    if (list.any((e) => e.number == nextNum)) return true;
-    if (_anime?.episodes != null && nextNum <= _anime!.episodes!) {
-      return true;
+    return allEpisodesForAudio.any((e) => e.number == nextNum);
+  }
+
+  EpisodeItem? get nextEpisode {
+    if (currentEpisode == null) return null;
+    final nextNum = currentEpisode!.number + 1;
+    for (final ep in allEpisodesForAudio) {
+      if (ep.number == nextNum) return _enrichEpisodeWithTaizen(ep);
     }
-    return false;
+    return null;
   }
 
   // ── Public API ────────────────────────────────────────────────────────
@@ -390,6 +640,7 @@ class WatchProvider extends ChangeNotifier {
       _preferredServer = null;
       _preferredQuality = null;
       _preferredSubtitleTrack = null;
+      _preferredStreamAudio = null;
     }
     _anime = anime;
     if (accent != null) {
@@ -446,32 +697,15 @@ class WatchProvider extends ChangeNotifier {
     await _refreshWatchedProgress();
 
     try {
-      final installed =
-          await extensionManager.dbRepository.getInstalledExtensions();
+      final installed = await extensionManager.dbRepository
+          .getInstalledExtensions();
       hasExtensionsInstalled = installed.isNotEmpty;
 
       final allProviders = await extractorService.providers();
       final adultEnabled = _prefs.enableAdultContent;
       final isAnimeAdult = anime.isAdult;
 
-      // Filter adult providers:
-      // - If adult content is disabled globally, adult extensions are excluded.
-      // - If the current anime is not 18+ adult, adult extensions are excluded.
-      availableProviders = allProviders.where((p) {
-        if (p.isAdult && (!adultEnabled || !isAnimeAdult)) {
-          return false;
-        }
-        return true;
-      }).toList();
-
-      if (isAnimeAdult && adultEnabled) {
-        // Prioritize adult-specialized providers for 18+ adult anime
-        availableProviders.sort((a, b) {
-          if (a.isAdult && !b.isAdult) return -1;
-          if (!a.isAdult && b.isAdult) return 1;
-          return 0;
-        });
-      }
+      availableProviders = _filterAndSortProviders(allProviders, anime);
       if (_isDisposed) return;
 
       if (availableProviders.isEmpty) {
@@ -492,8 +726,12 @@ class WatchProvider extends ChangeNotifier {
       }
 
       // Prioritize online providers from /status
-      final onlineCandidates = availableProviders.where((p) => p.isOnline).toList();
-      final effectivePool = onlineCandidates.isNotEmpty ? onlineCandidates : availableProviders;
+      final onlineCandidates = availableProviders
+          .where((p) => p.isOnline)
+          .toList();
+      final effectivePool = onlineCandidates.isNotEmpty
+          ? onlineCandidates
+          : availableProviders;
 
       // Check saved anime preferences and watch state from WatchRepository
       final savedPrefs = await _watchRepo.getAnimePreferences(anime.id);
@@ -516,7 +754,8 @@ class WatchProvider extends ChangeNotifier {
       // Note: 18+ adult anime is almost universally Japanese audio with subtitles.
       // If the anime is 18+ and there is no explicit per-anime override, default to Sub
       // so a global Dub setting doesn't reject 18+ providers or prioritize non-existent dubs.
-      final audioPref = savedPrefs?.preferredAudio ??
+      final audioPref =
+          savedPrefs?.preferredAudio ??
           savedState?.audio ??
           (isAnimeAdult && adultEnabled ? 'sub' : _prefs.defaultAudioTrack);
       if (audioPref == 'dub') {
@@ -529,8 +768,12 @@ class WatchProvider extends ChangeNotifier {
       // For 18+ adult titles, adult providers must never be stripped out of poolToUse.
       final poolForAudio = selectedAudio == StreamAudio.dub
           ? effectivePool
-              .where((p) => p.supports(StreamAudio.dub) || (isAnimeAdult && p.isAdult))
-              .toList()
+                .where(
+                  (p) =>
+                      p.supports(StreamAudio.dub) ||
+                      (isAnimeAdult && p.isAdult),
+                )
+                .toList()
           : effectivePool;
       final poolToUse = poolForAudio.isNotEmpty ? poolForAudio : effectivePool;
 
@@ -558,9 +801,11 @@ class WatchProvider extends ChangeNotifier {
         _preferredQuality = rawQuality;
       }
       _preferredSubtitleTrack = savedPrefs?.preferredSubtitleTrack;
+      _preferredStreamAudio = _prefs.getPreferredStreamAudio(anime.id);
 
       // Validate saved provider is in pool or select by priority
-      if (initialProvider == null || !poolToUse.any((p) => p.id == initialProvider)) {
+      if (initialProvider == null ||
+          !poolToUse.any((p) => p.id == initialProvider)) {
         initialProvider = null;
         if (isAnimeAdult && adultEnabled) {
           // For 18+ adult anime without a saved preference, prioritize adult providers first
@@ -604,13 +849,21 @@ class WatchProvider extends ChangeNotifier {
         if (eligible.isNotEmpty) {
           if (selectedAudio == StreamAudio.dub) {
             cachedMatch =
-                eligible.where((pe) => pe.providerId == initialProvider && pe.hasDub).firstOrNull ??
+                eligible
+                    .where(
+                      (pe) => pe.providerId == initialProvider && pe.hasDub,
+                    )
+                    .firstOrNull ??
                 eligible.where((pe) => pe.hasDub).firstOrNull ??
-                eligible.where((pe) => pe.providerId == initialProvider).firstOrNull ??
+                eligible
+                    .where((pe) => pe.providerId == initialProvider)
+                    .firstOrNull ??
                 eligible.first;
           } else {
             cachedMatch =
-                eligible.where((pe) => pe.providerId == initialProvider).firstOrNull ??
+                eligible
+                    .where((pe) => pe.providerId == initialProvider)
+                    .firstOrNull ??
                 eligible.first;
           }
         }
@@ -619,9 +872,13 @@ class WatchProvider extends ChangeNotifier {
       if (cachedMatch != null) {
         selectedProviderId = cachedMatch.providerId;
         currentProviderEpisodes = cachedMatch;
-        if (selectedAudio == StreamAudio.dub && !cachedMatch.hasDub && cachedMatch.hasSub) {
+        if (selectedAudio == StreamAudio.dub &&
+            !cachedMatch.hasDub &&
+            cachedMatch.hasSub) {
           selectedAudio = StreamAudio.sub;
-        } else if (selectedAudio == StreamAudio.sub && !cachedMatch.hasSub && cachedMatch.hasDub) {
+        } else if (selectedAudio == StreamAudio.sub &&
+            !cachedMatch.hasSub &&
+            cachedMatch.hasDub) {
           selectedAudio = StreamAudio.dub;
         }
         final cachedEpList = cachedMatch.forAudio(selectedAudio);
@@ -656,7 +913,9 @@ class WatchProvider extends ChangeNotifier {
       }
     } catch (e) {
       if (_isDisposed) return;
-      log.w('WatchProvider.init online load failed, checking offline downloads: $e');
+      log.w(
+        'WatchProvider.init online load failed, checking offline downloads: $e',
+      );
       if (await _tryLoadOfflineFallback(anime.id)) return;
       if (_isDisposed) return;
       log.e('WatchProvider.init error', error: e);
@@ -693,14 +952,18 @@ class WatchProvider extends ChangeNotifier {
         chosenProviderId = chosenResult.providerId;
       } else {
         // 2. Otherwise synthesize episode list from completed local downloads
-        final rows =
-            await DownloadRepository.instance.getAnimeDownloadRows(animeId);
-        final completedRows = rows
-            .where((r) =>
-                r.status == DownloadStatus.completed &&
-                r.localVideoPath.isNotEmpty)
-            .toList()
-          ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+        final rows = await DownloadRepository.instance.getAnimeDownloadRows(
+          animeId,
+        );
+        final completedRows =
+            rows
+                .where(
+                  (r) =>
+                      r.status == DownloadStatus.completed &&
+                      r.localVideoPath.isNotEmpty,
+                )
+                .toList()
+              ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
 
         if (completedRows.isEmpty) return false;
 
@@ -712,8 +975,8 @@ class WatchProvider extends ChangeNotifier {
           if (!await File(r.localVideoPath).exists()) continue;
           offlineProviderId ??=
               (r.providerId != null && r.providerId!.isNotEmpty)
-                  ? r.providerId
-                  : 'offline';
+              ? r.providerId
+              : 'offline';
           final audio = r.audio == 'dub' ? StreamAudio.dub : StreamAudio.sub;
           final ep = EpisodeItem(
             id: 'offline/${r.animeId}/${r.audio}/${r.episodeNumber}',
@@ -744,7 +1007,8 @@ class WatchProvider extends ChangeNotifier {
 
       if (_isDisposed) return false;
 
-      final audioPref = savedPrefs?.preferredAudio ??
+      final audioPref =
+          savedPrefs?.preferredAudio ??
           savedState?.audio ??
           _prefs.defaultAudioTrack;
       selectedAudio = audioPref == 'dub' ? StreamAudio.dub : StreamAudio.sub;
@@ -865,10 +1129,22 @@ class WatchProvider extends ChangeNotifier {
       toTry.insert(0, initialProviderId);
     }
 
+    if (!isBackgroundRefresh && _anime != null) {
+      unawaited(
+        TaizenSkipService.instance.fetchPagesForEpisodes(
+          _anime!.id,
+          [preferredEpisode ?? currentEpisode?.number ?? 1],
+          isCompleted: _anime!.isCompleted,
+          nextAiringAtSec: _anime!.nextAiring?.airingAt,
+        ),
+      );
+    }
+
     for (int i = 0; i < toTry.length; i++) {
       final providerId = toTry[i];
       if (_isDisposed) return;
-      if (isBackgroundRefresh && selectedProviderId != initialSelectedProvider) {
+      if (isBackgroundRefresh &&
+          selectedProviderId != initialSelectedProvider) {
         return;
       }
       try {
@@ -887,13 +1163,18 @@ class WatchProvider extends ChangeNotifier {
           // If user wanted DUB, but this provider only has SUB:
           // Check if there are other providers in toTry that support DUB!
           if (selectedAudio == StreamAudio.dub && !result.hasDub) {
-            final isCurrentAdult = availableProviders.any((p) => p.id == providerId && p.isAdult);
+            final isCurrentAdult = availableProviders.any(
+              (p) => p.id == providerId && p.isAdult,
+            );
             // On 18+ adult anime, never skip an adult provider just to search for non-existent dubs on mainstream providers
             if (!isAnimeAdult && !isCurrentAdult) {
               final hasRemainingDubCandidates = toTry
                   .skip(i + 1)
-                  .any((id) => availableProviders
-                      .any((p) => p.id == id && p.supports(StreamAudio.dub)));
+                  .any(
+                    (id) => availableProviders.any(
+                      (p) => p.id == id && p.supports(StreamAudio.dub),
+                    ),
+                  );
               if (hasRemainingDubCandidates) {
                 // Don't settle for sub yet! Keep looking for a Dub provider.
                 continue;
@@ -902,15 +1183,32 @@ class WatchProvider extends ChangeNotifier {
             // All dub providers failed or had no dub for this anime.
             selectedAudio = StreamAudio.sub;
             _showNotice('Dub unavailable for this title. Loaded Subtitled.');
-          } else if (selectedAudio == StreamAudio.sub && !result.hasSub && result.hasDub) {
+          } else if (selectedAudio == StreamAudio.sub &&
+              !result.hasSub &&
+              result.hasDub) {
             selectedAudio = StreamAudio.dub;
           }
 
-          if (isBackgroundRefresh && selectedProviderId != initialSelectedProvider) {
+          if (isBackgroundRefresh &&
+              selectedProviderId != initialSelectedProvider) {
             return;
           }
 
           final keepEpNumber = currentEpisode?.number ?? preferredEpisode;
+          if (selectedAudio == StreamAudio.sub &&
+              !result.hasSub &&
+              result.hasDub) {
+            selectedAudio = StreamAudio.dub;
+            _saveAnimePreferences(audio: selectedAudio.name);
+            _showNotice('Switched to Dub (Sub unavailable on $providerId)');
+          } else if (selectedAudio == StreamAudio.dub &&
+              !result.hasDub &&
+              result.hasSub) {
+            selectedAudio = StreamAudio.sub;
+            _saveAnimePreferences(audio: selectedAudio.name);
+            _showNotice('Switched to Sub (Dub unavailable on $providerId)');
+          }
+
           selectedProviderId = providerId;
           currentProviderEpisodes = result;
           _probedProviderEpisodes[providerId] = result;
@@ -936,6 +1234,35 @@ class WatchProvider extends ChangeNotifier {
           }
 
           syncChunkWithCurrentEpisode();
+          if (!isBackgroundRefresh && _anime != null) {
+            final full = isReversed ? epList.reversed.toList() : epList;
+            final start = (selectedChunkIndex * chunkSize).clamp(
+              0,
+              full.length,
+            );
+            final end = ((selectedChunkIndex + 1) * chunkSize).clamp(
+              0,
+              full.length,
+            );
+            final sliceNums = full.sublist(start, end).map((e) => e.number);
+            if (!TaizenSkipService.instance.arePagesCached(
+              _anime!.id,
+              sliceNums,
+            )) {
+              await TaizenSkipService.instance
+                  .fetchPagesForEpisodes(
+                    _anime!.id,
+                    sliceNums,
+                    isCompleted: _anime!.isCompleted,
+                    nextAiringAtSec: _anime!.nextAiring?.airingAt,
+                  )
+                  .timeout(
+                    const Duration(milliseconds: 650),
+                    onTimeout: () => false,
+                  );
+              if (_isDisposed) return;
+            }
+          }
           state = WatchState.episodesReady;
           notifyListeners();
           return;
@@ -1006,17 +1333,18 @@ class WatchProvider extends ChangeNotifier {
           .episodes(animeId, p.id)
           .timeout(const Duration(seconds: 30))
           .then((result) {
-        _probingProviderIds.remove(p.id);
-        if (_isDisposed || _anime?.id != animeId) return;
-        _probedProviderEpisodes[p.id] = result;
-        _safeNotifyListeners();
-      }).catchError((err) {
-        log.w('Probe provider ${p.id} error: $err');
-        _probingProviderIds.remove(p.id);
-        if (_isDisposed || _anime?.id != animeId) return;
-        _probeFailedProviderIds.add(p.id);
-        _safeNotifyListeners();
-      });
+            _probingProviderIds.remove(p.id);
+            if (_isDisposed || _anime?.id != animeId) return;
+            _probedProviderEpisodes[p.id] = result;
+            _safeNotifyListeners();
+          })
+          .catchError((err) {
+            log.w('Probe provider ${p.id} error: $err');
+            _probingProviderIds.remove(p.id);
+            if (_isDisposed || _anime?.id != animeId) return;
+            _probeFailedProviderIds.add(p.id);
+            _safeNotifyListeners();
+          });
     }
   }
 
@@ -1028,7 +1356,8 @@ class WatchProvider extends ChangeNotifier {
     }
 
     final isFullScreen = isFullScreenNotifier.value;
-    final shouldAutoPlay = isFullScreen &&
+    final shouldAutoPlay =
+        isFullScreen &&
         (isPlayingNotifier.value ||
             state == WatchState.playing ||
             state == WatchState.loadingStream);
@@ -1062,6 +1391,7 @@ class WatchProvider extends ChangeNotifier {
     errorMessage = null;
     showSkipIntroNotifier.value = false;
     showSkipOutroNotifier.value = false;
+    showSkipRecapNotifier.value = false;
     notifyListeners();
 
     try {
@@ -1077,6 +1407,18 @@ class WatchProvider extends ChangeNotifier {
 
       if (result == null || (!result.hasSub && !result.hasDub)) {
         throw Exception('No episodes available on "$providerId".');
+      }
+
+      if (selectedAudio == StreamAudio.sub && !result.hasSub && result.hasDub) {
+        selectedAudio = StreamAudio.dub;
+        _saveAnimePreferences(audio: selectedAudio.name);
+        _showNotice('Switched to Dub (Sub unavailable on $providerId)');
+      } else if (selectedAudio == StreamAudio.dub &&
+          !result.hasDub &&
+          result.hasSub) {
+        selectedAudio = StreamAudio.sub;
+        _saveAnimePreferences(audio: selectedAudio.name);
+        _showNotice('Switched to Sub (Dub unavailable on $providerId)');
       }
 
       selectedProviderId = providerId;
@@ -1126,7 +1468,9 @@ class WatchProvider extends ChangeNotifier {
       if (previousEpisodes != null && previousProviderId != null) {
         selectedProviderId = previousProviderId;
         currentProviderEpisodes = previousEpisodes;
-        _showNotice('No episodes available on "$providerId". Kept $previousProviderId.');
+        _showNotice(
+          'No episodes available on "$providerId". Kept $previousProviderId.',
+        );
         if (shouldAutoPlay && previousEpisode != null) {
           currentEpisode = previousEpisode;
           await playEpisode(previousEpisode, accent: accentColor);
@@ -1154,7 +1498,8 @@ class WatchProvider extends ChangeNotifier {
     showHudNotice('Audio: $audioLabel', Icons.audiotrack_rounded);
 
     final isFullScreen = isFullScreenNotifier.value;
-    final shouldAutoPlay = isFullScreen &&
+    final shouldAutoPlay =
+        isFullScreen &&
         (isPlayingNotifier.value ||
             state == WatchState.playing ||
             state == WatchState.loadingStream);
@@ -1164,6 +1509,7 @@ class WatchProvider extends ChangeNotifier {
 
     showSkipIntroNotifier.value = false;
     showSkipOutroNotifier.value = false;
+    showSkipRecapNotifier.value = false;
 
     // Remap currentEpisode to the matching episode in the new audio list
     final newEpList = allEpisodesForAudio;
@@ -1234,8 +1580,41 @@ class WatchProvider extends ChangeNotifier {
   }
 
   /// Selects range chunk index (0 for 1-25, 1 for 26-50, etc.).
-  void selectChunk(int index) {
+  Future<void> selectChunk(int index) async {
     selectedChunkIndex = index;
+    final token = ++_chunkLoadToken;
+
+    final anime = _anime;
+    final full = episodes;
+    if (anime != null && full.isNotEmpty) {
+      final start = (index * chunkSize).clamp(0, full.length);
+      final end = ((index + 1) * chunkSize).clamp(0, full.length);
+      final sliceNums = full.sublist(start, end).map((e) => e.number).toList();
+      if (sliceNums.isNotEmpty &&
+          !TaizenSkipService.instance.arePagesCached(anime.id, sliceNums)) {
+        isLoadingChunkMetadata = true;
+        notifyListeners();
+        try {
+          await TaizenSkipService.instance
+              .fetchPagesForEpisodes(
+                anime.id,
+                sliceNums,
+                isCompleted: anime.isCompleted,
+                nextAiringAtSec: anime.nextAiring?.airingAt,
+              )
+              .timeout(
+                const Duration(milliseconds: 800),
+                onTimeout: () => false,
+              );
+        } catch (_) {}
+        if (_isDisposed || token != _chunkLoadToken) return;
+        isLoadingChunkMetadata = false;
+        _safeNotifyListeners();
+        return;
+      }
+    }
+
+    isLoadingChunkMetadata = false;
     notifyListeners();
   }
 
@@ -1263,7 +1642,7 @@ class WatchProvider extends ChangeNotifier {
     if (dur.inMilliseconds <= 0) return false;
     final percent = pos.inMilliseconds / dur.inMilliseconds;
     if (percent >= 0.90) return true;
-    final outro = watchResult?.outro;
+    final outro = effectiveOutro;
     if (outro != null && outro.start > 0 && pos.inSeconds >= outro.start) {
       return true;
     }
@@ -1446,13 +1825,22 @@ class WatchProvider extends ChangeNotifier {
 
     final requestId = ++_currentRequestId;
     _qualityTrackApplied = false;
+    _embeddedAudioTrackApplied = false;
     _hasRecordedPlaybackStart = false;
     currentEpisode = ep;
     syncChunkWithCurrentEpisode();
     _introDismissed = false;
     _outroDismissed = false;
+    _recapDismissed = false;
+    _autoNextTriggered = false;
+    _autoNextDismissed = false;
+    isPlaybackEndedNotifier.value = false;
+    if (_anime != null) {
+      _loadTaizenSkipTimes(_anime!.id, ep.number, requestId);
+    }
     showSkipIntroNotifier.value = false;
     showSkipOutroNotifier.value = false;
+    showSkipRecapNotifier.value = false;
     state = WatchState.loadingStream;
     errorMessage = null;
     notifyListeners();
@@ -1470,10 +1858,12 @@ class WatchProvider extends ChangeNotifier {
     StreamAudio availableAudio,
   ) async {
     if (navigator == null || !navigator.mounted) return false;
-    final availableLabel =
-        availableAudio == StreamAudio.sub ? 'Subtitled' : 'Dubbed';
-    final missingLabel =
-        missingAudio == StreamAudio.sub ? 'Subtitled' : 'Dubbed';
+    final availableLabel = availableAudio == StreamAudio.sub
+        ? 'Subtitled'
+        : 'Dubbed';
+    final missingLabel = missingAudio == StreamAudio.sub
+        ? 'Subtitled'
+        : 'Dubbed';
     return await showOneUiConfirmSheet(
           context: navigator.context,
           title: 'Play $availableLabel version?',
@@ -1492,8 +1882,9 @@ class WatchProvider extends ChangeNotifier {
     // 0. Prefer completed local offline download if available
     if (_anime != null) {
       try {
-        final otherAudio =
-            ep.audio == StreamAudio.sub ? StreamAudio.dub : StreamAudio.sub;
+        final otherAudio = ep.audio == StreamAudio.sub
+            ? StreamAudio.dub
+            : StreamAudio.sub;
         final offline = await DownloadRepository.instance.getCompletedDownload(
           _anime!.id,
           ep.number,
@@ -1509,10 +1900,12 @@ class WatchProvider extends ChangeNotifier {
             otherOffline != null &&
             otherOffline.localVideoPath.isNotEmpty &&
             await File(otherOffline.localVideoPath).exists();
-        currentEpHasOfflineSub =
-            ep.audio == StreamAudio.sub ? hasCurrent : hasOther;
-        currentEpHasOfflineDub =
-            ep.audio == StreamAudio.dub ? hasCurrent : hasOther;
+        currentEpHasOfflineSub = ep.audio == StreamAudio.sub
+            ? hasCurrent
+            : hasOther;
+        currentEpHasOfflineDub = ep.audio == StreamAudio.dub
+            ? hasCurrent
+            : hasOther;
         if (hasCurrent) {
           final subs = <SubtitleTrack>[];
           try {
@@ -1577,8 +1970,9 @@ class WatchProvider extends ChangeNotifier {
     if (hasOfflineNetworkBlock) {
       if (_isDisposed || requestId != _currentRequestId) return;
       if (_anime != null && currentEpHasOfflineSub != currentEpHasOfflineDub) {
-        final otherAudio =
-            ep.audio == StreamAudio.sub ? StreamAudio.dub : StreamAudio.sub;
+        final otherAudio = ep.audio == StreamAudio.sub
+            ? StreamAudio.dub
+            : StreamAudio.sub;
         final otherAvailable = otherAudio == StreamAudio.sub
             ? currentEpHasOfflineSub
             : currentEpHasOfflineDub;
@@ -1601,7 +1995,8 @@ class WatchProvider extends ChangeNotifier {
                 EpisodeItem(
                   id: 'offline/${_anime!.id}/${otherAudio.name}/${ep.number}',
                   number: ep.number,
-                  title: (otherOffline?.episodeTitle != null &&
+                  title:
+                      (otherOffline?.episodeTitle != null &&
                           otherOffline!.episodeTitle!.isNotEmpty)
                       ? otherOffline.episodeTitle!
                       : 'Episode ${ep.number}',
@@ -1668,12 +2063,16 @@ class WatchProvider extends ChangeNotifier {
             _saveAnimePreferences(server: source.server);
             return;
           } catch (e) {
-            log.w('Stream ${source.server} (${source.quality}) failed on $selectedProviderId: $e');
+            log.w(
+              'Stream ${source.server} (${source.quality}) failed on $selectedProviderId: $e',
+            );
             _disposePlayerController();
           }
         }
       } else {
-        log.w('Provider "$selectedProviderId" returned no playable streams for Episode ${ep.number} (total: ${result.streams.length})');
+        log.w(
+          'Provider "$selectedProviderId" returned no playable streams for Episode ${ep.number} (total: ${result.streams.length})',
+        );
       }
     } catch (e) {
       log.w('Provider $selectedProviderId failed for ep ${ep.number}: $e');
@@ -1681,11 +2080,14 @@ class WatchProvider extends ChangeNotifier {
 
     // 2. Multi-tier fallback: Try other providers for the exact episode
     for (final p in availableProviders) {
-      if (p.id == selectedProviderId || !p.supports(ep.audio) || !p.isOnline) continue;
+      if (p.id == selectedProviderId || !p.supports(ep.audio) || !p.isOnline) {
+        continue;
+      }
       if (_isDisposed) return;
 
       try {
-        final provResult = _probedProviderEpisodes[p.id] ??
+        final provResult =
+            _probedProviderEpisodes[p.id] ??
             await extractorService.episodes(_anime!.id, p.id);
         if (_isDisposed) return;
         if (provResult == null) continue;
@@ -1723,7 +2125,9 @@ class WatchProvider extends ChangeNotifier {
               activeSource = source;
               _saveAnimePreferences(server: source.server);
 
-              _showNotice('Switched to ${p.displayName} (source unavailable on $oldProvider)');
+              _showNotice(
+                'Switched to ${p.displayName} (source unavailable on $oldProvider)',
+              );
 
               state = WatchState.playing;
               notifyListeners();
@@ -1766,7 +2170,8 @@ class WatchProvider extends ChangeNotifier {
   StreamSource _selectQualityFromPool(List<StreamSource> streams) {
     // Quality priority: anime-specific quality override -> global preferred quality
     final isExplicitAuto = _preferredQuality?.toLowerCase() == 'manual_auto';
-    final hasSpecificOverride = _preferredQuality != null &&
+    final hasSpecificOverride =
+        _preferredQuality != null &&
         _preferredQuality!.isNotEmpty &&
         _preferredQuality!.toLowerCase() != 'default' &&
         _preferredQuality!.toLowerCase() != 'auto' &&
@@ -1775,8 +2180,11 @@ class WatchProvider extends ChangeNotifier {
     final effectiveQuality = isExplicitAuto
         ? 'auto'
         : (hasSpecificOverride
-            ? _preferredQuality!.toLowerCase().replaceAll('p', '').trim()
-            : _prefs.streamingQuality.toLowerCase().replaceAll('p', '').trim());
+              ? _preferredQuality!.toLowerCase().replaceAll('p', '').trim()
+              : _prefs.streamingQuality
+                    .toLowerCase()
+                    .replaceAll('p', '')
+                    .trim());
 
     if (effectiveQuality != 'auto' && effectiveQuality != 'default') {
       final matching = streams.firstWhere(
@@ -1789,9 +2197,7 @@ class WatchProvider extends ChangeNotifier {
   }
 
   Map<String, String> _buildEffectiveHeaders(StreamSource source) {
-    final effectiveHeaders = <String, String>{
-      ...source.headers,
-    };
+    final effectiveHeaders = <String, String>{...source.headers};
 
     if (!effectiveHeaders.keys.any((k) => k.toLowerCase() == 'user-agent')) {
       effectiveHeaders['User-Agent'] =
@@ -1825,10 +2231,12 @@ class WatchProvider extends ChangeNotifier {
     // in case background tasks (e.g. WorkManager) detached and clobbered it.
     await DeviceControl.ensureBetterPlayerReady();
 
-    final isHls = source.type == StreamType.hls ||
+    final isHls =
+        source.type == StreamType.hls ||
         source.url.toLowerCase().contains('.m3u8') ||
         source.url.toLowerCase().contains('m3u8');
-    final isDash = source.type == StreamType.dash ||
+    final isDash =
+        source.type == StreamType.dash ||
         source.url.toLowerCase().contains('.mpd');
     final format = isHls
         ? VideoFormat.hls
@@ -1840,7 +2248,8 @@ class WatchProvider extends ChangeNotifier {
     // Find the preferred subtitle track (defaults to anime-specific track, else user preferred language, else English/default, else first)
     SubtitleTrack? preferredTrack;
     if (source.subtitles.isNotEmpty) {
-      final isSubOff = _preferredSubtitleTrack != null &&
+      final isSubOff =
+          _preferredSubtitleTrack != null &&
           (_preferredSubtitleTrack!.toLowerCase() == 'none' ||
               _preferredSubtitleTrack!.toLowerCase() == 'off');
 
@@ -1849,33 +2258,33 @@ class WatchProvider extends ChangeNotifier {
         if (_preferredSubtitleTrack != null &&
             _preferredSubtitleTrack!.isNotEmpty) {
           preferredTrack = source.subtitles.cast<SubtitleTrack?>().firstWhere(
-                (s) =>
-                    s!.label.toLowerCase() ==
-                        _preferredSubtitleTrack!.toLowerCase() ||
-                    s.srclang.toLowerCase() ==
-                        _preferredSubtitleTrack!.toLowerCase(),
-                orElse: () => null,
-              );
+            (s) =>
+                s!.label.toLowerCase() ==
+                    _preferredSubtitleTrack!.toLowerCase() ||
+                s.srclang.toLowerCase() ==
+                    _preferredSubtitleTrack!.toLowerCase(),
+            orElse: () => null,
+          );
         }
 
         // 1. Strict match on user's preferred language code or label
         preferredTrack ??= source.subtitles.cast<SubtitleTrack?>().firstWhere(
-              (s) =>
-                  s!.srclang.toLowerCase() == preferredSubLang ||
-                  s.label.toLowerCase() == preferredSubLang ||
-                  s.label.toLowerCase().startsWith(preferredSubLang),
-              orElse: () => null,
-            );
+          (s) =>
+              s!.srclang.toLowerCase() == preferredSubLang ||
+              s.label.toLowerCase() == preferredSubLang ||
+              s.label.toLowerCase().startsWith(preferredSubLang),
+          orElse: () => null,
+        );
 
         // 2. Fall back to English or isDefault
         preferredTrack ??= source.subtitles.cast<SubtitleTrack?>().firstWhere(
-              (s) =>
-                  s!.isDefault ||
-                  s.srclang.toLowerCase() == 'en' ||
-                  s.srclang.toLowerCase().startsWith('en') ||
-                  s.label.toLowerCase().contains('english'),
-              orElse: () => null,
-            );
+          (s) =>
+              s!.isDefault ||
+              s.srclang.toLowerCase() == 'en' ||
+              s.srclang.toLowerCase().startsWith('en') ||
+              s.label.toLowerCase().contains('english'),
+          orElse: () => null,
+        );
 
         // 3. Fall back to first available track
         preferredTrack ??= source.subtitles.first;
@@ -1887,17 +2296,20 @@ class WatchProvider extends ChangeNotifier {
         !source.url.startsWith('http://') && !source.url.startsWith('https://');
     final Future<PlayerSubtitlesSource?> subtitleFuture;
     if (preferredTrack != null && isLocalFile) {
-      subtitleFuture = File(preferredTrack.url).readAsString().then((content) {
-        return PlayerSubtitlesSource(
-          type: PlayerSubtitlesSourceType.memory,
-          name: preferredTrack!.label,
-          content: content,
-          selectedByDefault: true,
-        );
-      }).catchError((e) {
-        log.w('Failed to load offline subtitle: $e');
-        return PlayerSubtitlesSource(type: PlayerSubtitlesSourceType.none);
-      });
+      subtitleFuture = File(preferredTrack.url)
+          .readAsString()
+          .then((content) {
+            return PlayerSubtitlesSource(
+              type: PlayerSubtitlesSourceType.memory,
+              name: preferredTrack!.label,
+              content: content,
+              selectedByDefault: true,
+            );
+          })
+          .catchError((e) {
+            log.w('Failed to load offline subtitle: $e');
+            return PlayerSubtitlesSource(type: PlayerSubtitlesSourceType.none);
+          });
     } else if (preferredTrack != null) {
       subtitleFuture = SubtitleLoader.instance
           .loadTrack(
@@ -1992,9 +2404,13 @@ class WatchProvider extends ChangeNotifier {
 
     // Check saved progress or explicit position to resume playback
     final savedProgress = _anime != null && currentEpisode != null
-        ? await _watchRepo.getEpisodeProgress(_anime!.id, currentEpisode!.number)
+        ? await _watchRepo.getEpisodeProgress(
+            _anime!.id,
+            currentEpisode!.number,
+          )
         : null;
-    final resumePos = initialPosition ??
+    final resumePos =
+        initialPosition ??
         ((savedProgress != null && !savedProgress.isCompleted)
             ? savedProgress.position
             : null);
@@ -2003,15 +2419,17 @@ class WatchProvider extends ChangeNotifier {
     isInitializedNotifier.value = false;
     showSkipIntroNotifier.value = false;
     showSkipOutroNotifier.value = false;
+    showSkipRecapNotifier.value = false;
 
     if (resumePos != null) {
-      if (watchResult?.intro != null &&
-          resumePos.inSeconds > watchResult!.intro!.end) {
+      if (effectiveIntro != null && resumePos.inSeconds > effectiveIntro!.end) {
         _introDismissed = true;
       }
-      if (watchResult?.outro != null &&
-          resumePos.inSeconds > watchResult!.outro!.end) {
+      if (effectiveOutro != null && resumePos.inSeconds > effectiveOutro!.end) {
         _outroDismissed = true;
+      }
+      if (effectiveRecap != null && resumePos.inSeconds > effectiveRecap!.end) {
+        _recapDismissed = true;
       }
     }
 
@@ -2061,9 +2479,13 @@ class WatchProvider extends ChangeNotifier {
     }
     _applyAspectRatio();
     _applyPreferredQualityTrack();
+    _applyPreferredEmbeddedAudioTrack();
 
-    final defaultSub = initialSelectedSub ??
-        initialSubtitles.where((s) => s.selectedByDefault == true).firstOrNull ??
+    final defaultSub =
+        initialSelectedSub ??
+        initialSubtitles
+            .where((s) => s.selectedByDefault == true)
+            .firstOrNull ??
         (initialSubtitles.isNotEmpty ? initialSubtitles.first : null);
     _selectedSubtitle = defaultSub;
 
@@ -2111,13 +2533,14 @@ class WatchProvider extends ChangeNotifier {
           }
         }
 
-        // Skip intro & outro checking
-        final isPlayerReady = isInitializedNotifier.value &&
+        // Skip intro, outro & recap checking
+        final isPlayerReady =
+            isInitializedNotifier.value &&
             _pendingResumePosition == null &&
             _targetSeekPosition == null;
 
-        if (isPlayerReady && p != null && watchResult?.intro != null) {
-          final intro = watchResult!.intro!;
+        final intro = effectiveIntro;
+        if (isPlayerReady && p != null && intro != null) {
           // If playback has progressed past the intro, permanently dismiss it for this episode
           if (p.inSeconds > intro.end) {
             _introDismissed = true;
@@ -2126,11 +2549,7 @@ class WatchProvider extends ChangeNotifier {
           if (!_introDismissed) {
             final inRange =
                 p.inSeconds >= intro.start && p.inSeconds <= intro.end;
-            if (inRange && _prefs.autoSkipIntro) {
-              skipIntro(isAuto: true);
-            } else {
-              showSkipIntroNotifier.value = inRange;
-            }
+            showSkipIntroNotifier.value = inRange;
           } else {
             showSkipIntroNotifier.value = false;
           }
@@ -2138,8 +2557,8 @@ class WatchProvider extends ChangeNotifier {
           showSkipIntroNotifier.value = false;
         }
 
-        if (isPlayerReady && p != null && watchResult?.outro != null) {
-          final outro = watchResult!.outro!;
+        final outro = effectiveOutro;
+        if (isPlayerReady && p != null && outro != null) {
           if (outro.start > 0 && outro.end > outro.start) {
             if (p.inSeconds > outro.end) {
               _outroDismissed = true;
@@ -2148,11 +2567,7 @@ class WatchProvider extends ChangeNotifier {
             if (!_outroDismissed) {
               final inRange =
                   p.inSeconds >= outro.start && p.inSeconds <= outro.end;
-              if (inRange && _prefs.autoSkipOutro) {
-                skipOutro(isAuto: true);
-              } else {
-                showSkipOutroNotifier.value = inRange;
-              }
+              showSkipOutroNotifier.value = inRange;
             } else {
               showSkipOutroNotifier.value = false;
             }
@@ -2163,9 +2578,38 @@ class WatchProvider extends ChangeNotifier {
           showSkipOutroNotifier.value = false;
         }
 
+        final recap = effectiveRecap;
+        if (isPlayerReady && p != null && recap != null) {
+          if (p.inSeconds > recap.end) {
+            _recapDismissed = true;
+          }
+          showSkipRecapNotifier.value =
+              !_recapDismissed &&
+              p.inSeconds >= recap.start &&
+              p.inSeconds <= recap.end;
+        } else {
+          showSkipRecapNotifier.value = false;
+        }
+
+        // Show Up Next card ~2s before episode finishes
+        if (isPlayerReady &&
+            p != null &&
+            d != null &&
+            d.inSeconds > 10 &&
+            !_autoNextTriggered &&
+            !_autoNextDismissed) {
+          final remainingMs = d.inMilliseconds - p.inMilliseconds;
+          if (remainingMs <= 2000 && remainingMs > 0) {
+            unawaited(_maybeTriggerAutoNext());
+          }
+        }
+
         // Periodically save watch progress & flush active watch time
         _syncWatchTimer();
-        if (p != null && d != null && _anime != null && currentEpisode != null) {
+        if (p != null &&
+            d != null &&
+            _anime != null &&
+            currentEpisode != null) {
           if (p.inSeconds % 5 == 0 && d.inSeconds > 0) {
             _flushWatchTime();
             _watchRepo.saveProgress(
@@ -2198,6 +2642,10 @@ class WatchProvider extends ChangeNotifier {
 
         if (!_qualityTrackApplied && availableQualityTracks.isNotEmpty) {
           _applyPreferredQualityTrack();
+        }
+        if (!_embeddedAudioTrackApplied &&
+            availableEmbeddedAudioTracks.isNotEmpty) {
+          _applyPreferredEmbeddedAudioTrack();
         }
         _updateBufferedProgress();
         break;
@@ -2246,6 +2694,10 @@ class WatchProvider extends ChangeNotifier {
         if (!_qualityTrackApplied && availableQualityTracks.isNotEmpty) {
           _applyPreferredQualityTrack();
         }
+        if (!_embeddedAudioTrackApplied &&
+            availableEmbeddedAudioTracks.isNotEmpty) {
+          _applyPreferredEmbeddedAudioTrack();
+        }
         break;
 
       case PlayerEventType.openFullscreen:
@@ -2277,12 +2729,14 @@ class WatchProvider extends ChangeNotifier {
           // If playback failed, attempt next playable stream in current watch result
           if (watchResult != null && activeSource != null) {
             final playable = watchResult!.playableStreams;
-            final currIdx =
-                playable.indexWhere((s) => s.url == activeSource!.url);
+            final currIdx = playable.indexWhere(
+              (s) => s.url == activeSource!.url,
+            );
             if (currIdx != -1 && currIdx + 1 < playable.length) {
               final nextSource = playable[currIdx + 1];
               log.i(
-                  'Exception on ${activeSource!.server}, attempting next stream: ${nextSource.server}');
+                'Exception on ${activeSource!.server}, attempting next stream: ${nextSource.server}',
+              );
               setSource(nextSource);
               return;
             }
@@ -2301,6 +2755,7 @@ class WatchProvider extends ChangeNotifier {
   Future<void> _handleEpisodeFinished() async {
     _targetSeekPosition = null;
     _lastSeekTime = null;
+    isPlaybackEndedNotifier.value = true;
     if (_anime != null && currentEpisode != null) {
       final total = durationNotifier.value;
       final finishedEpisode = currentEpisode!;
@@ -2309,19 +2764,21 @@ class WatchProvider extends ChangeNotifier {
       positionNotifier.value = Duration.zero;
       durationNotifier.value = Duration.zero;
 
-      await _watchRepo.saveProgress(
-        anime: _anime!,
-        episodeNumber: finishedEpisode.number,
-        episodeTitle: finishedEpisode.title,
-        episodeThumbnail: finishedEpisode.image,
-        position: total,
-        duration: total,
-        providerId: selectedProviderId,
-        audio: selectedAudio.name,
-      );
+      if (total.inSeconds > 0) {
+        await _watchRepo.saveProgress(
+          anime: _anime!,
+          episodeNumber: finishedEpisode.number,
+          episodeTitle: finishedEpisode.title,
+          episodeThumbnail: finishedEpisode.image,
+          position: total,
+          duration: total,
+          providerId: selectedProviderId,
+          audio: selectedAudio.name,
+        );
+      }
 
-      // Check if this was the final episode of the anime
-      await _checkAndSetCompletedIfFinished(finishedEpisode.number);
+      // Always mark finished episode as watched & check anime completion
+      await _markCurrentEpisodeCompleted(finishedEpisode);
 
       // Update resume state pointer to next episode if available (without prematurely mutating currentEpisode)
       final nextNumber = finishedEpisode.number + 1;
@@ -2336,27 +2793,37 @@ class WatchProvider extends ChangeNotifier {
       _safeNotifyListeners();
     }
 
-    if (_prefs.autoNextEpisode && hasNextEpisode) {
-      bool allowAutoNext = true;
-      if (hasOfflineNetworkBlock && _anime != null && currentEpisode != null) {
-        final nextNum = currentEpisode!.number + 1;
-        final offlineNext = await DownloadRepository.instance
-            .getCompletedDownload(_anime!.id, nextNum, selectedAudio.name);
-        allowAutoNext =
-            offlineNext != null &&
-            offlineNext.localVideoPath.isNotEmpty &&
-            await File(offlineNext.localVideoPath).exists();
-      }
-      if (_isDisposed) return;
-      if (allowAutoNext) {
-        _startAutoNextCountdown();
-      } else if (currentEpisode != null) {
-        final nextNum = currentEpisode!.number + 1;
-        showHudNotice(
-          'Episode $nextNum is not downloaded',
-          Icons.cloud_off_rounded,
-        );
-      }
+    await _maybeTriggerAutoNext(fromCompletion: true);
+  }
+
+  Future<void> _maybeTriggerAutoNext({bool fromCompletion = false}) async {
+    if (_autoNextTriggered ||
+        _autoNextDismissed ||
+        !_prefs.autoNextEpisode ||
+        !hasNextEpisode) {
+      return;
+    }
+    _autoNextTriggered = true;
+
+    bool allowAutoNext = true;
+    if (hasOfflineNetworkBlock && _anime != null && currentEpisode != null) {
+      final nextNum = currentEpisode!.number + 1;
+      final offlineNext = await DownloadRepository.instance
+          .getCompletedDownload(_anime!.id, nextNum, selectedAudio.name);
+      allowAutoNext =
+          offlineNext != null &&
+          offlineNext.localVideoPath.isNotEmpty &&
+          await File(offlineNext.localVideoPath).exists();
+    }
+    if (_isDisposed || _autoNextDismissed) return;
+    if (allowAutoNext) {
+      _startAutoNextCountdown();
+    } else if (fromCompletion && currentEpisode != null) {
+      final nextNum = currentEpisode!.number + 1;
+      showHudNotice(
+        'Episode $nextNum is not downloaded',
+        Icons.cloud_off_rounded,
+      );
     }
   }
 
@@ -2381,6 +2848,7 @@ class WatchProvider extends ChangeNotifier {
   }
 
   void cancelAutoNext() {
+    _autoNextDismissed = true;
     _cancelAutoNextTimer();
   }
 
@@ -2397,17 +2865,20 @@ class WatchProvider extends ChangeNotifier {
     final currentPos = positionNotifier.value;
     final requestId = ++_currentRequestId;
     _qualityTrackApplied = false;
+    _embeddedAudioTrackApplied = false;
 
     showSkipIntroNotifier.value = false;
     showSkipOutroNotifier.value = false;
+    showSkipRecapNotifier.value = false;
 
-    if (watchResult?.intro != null &&
-        currentPos.inSeconds > watchResult!.intro!.end) {
+    if (effectiveIntro != null && currentPos.inSeconds > effectiveIntro!.end) {
       _introDismissed = true;
     }
-    if (watchResult?.outro != null &&
-        currentPos.inSeconds > watchResult!.outro!.end) {
+    if (effectiveOutro != null && currentPos.inSeconds > effectiveOutro!.end) {
       _outroDismissed = true;
+    }
+    if (effectiveRecap != null && currentPos.inSeconds > effectiveRecap!.end) {
+      _recapDismissed = true;
     }
 
     try {
@@ -2481,7 +2952,8 @@ class WatchProvider extends ChangeNotifier {
                 EpisodeItem(
                   id: 'offline/${_anime!.id}/${otherAudio.name}/$nextNumber',
                   number: nextNumber,
-                  title: (otherNext.episodeTitle != null &&
+                  title:
+                      (otherNext.episodeTitle != null &&
                           otherNext.episodeTitle!.isNotEmpty)
                       ? otherNext.episodeTitle!
                       : 'Episode $nextNumber',
@@ -2515,7 +2987,8 @@ class WatchProvider extends ChangeNotifier {
           EpisodeItem(
             id: 'offline/${_anime!.id}/${selectedAudio.name}/$nextNumber',
             number: nextNumber,
-            title: (offlineNext.episodeTitle != null &&
+            title:
+                (offlineNext.episodeTitle != null &&
                     offlineNext.episodeTitle!.isNotEmpty)
                 ? offlineNext.episodeTitle!
                 : 'Episode $nextNumber',
@@ -2532,8 +3005,7 @@ class WatchProvider extends ChangeNotifier {
     }
 
     final list = allEpisodesForAudio;
-    final nextInCurrent =
-        list.where((e) => e.number == nextNumber).firstOrNull;
+    final nextInCurrent = list.where((e) => e.number == nextNumber).firstOrNull;
 
     if (nextInCurrent != null) {
       await playEpisode(nextInCurrent);
@@ -2550,13 +3022,13 @@ class WatchProvider extends ChangeNotifier {
         continue;
       }
       try {
-        final provResult =
-            await extractorService.episodes(_anime!.id, p.id);
+        final provResult = await extractorService.episodes(_anime!.id, p.id);
         if (_isDisposed) return;
         if (provResult == null) continue;
 
-        final candidateList =
-            targetAudio == StreamAudio.dub ? provResult.dub : provResult.sub;
+        final candidateList = targetAudio == StreamAudio.dub
+            ? provResult.dub
+            : provResult.sub;
         final nextEp = candidateList
             .where((e) => e.number == nextNumber)
             .firstOrNull;
@@ -2591,6 +3063,7 @@ class WatchProvider extends ChangeNotifier {
 
   void play() {
     if (!isVideoInitialized) return;
+    isPlaybackEndedNotifier.value = false;
     try {
       betterPlayerController?.play();
       isPlayingNotifier.value = true;
@@ -2624,17 +3097,42 @@ class WatchProvider extends ChangeNotifier {
 
   Future<void> seek(Duration pos) async {
     if (!isVideoInitialized) return;
+    isPlaybackEndedNotifier.value = false;
     positionNotifier.value = pos;
     _targetSeekPosition = pos;
     _lastSeekTime = DateTime.now();
-    showSkipIntroNotifier.value = false;
-    showSkipOutroNotifier.value = false;
 
-    if (watchResult?.intro != null && pos.inSeconds > watchResult!.intro!.end) {
+    final sec = pos.inSeconds;
+    if (effectiveIntro == null ||
+        sec < effectiveIntro!.start ||
+        sec > effectiveIntro!.end) {
+      showSkipIntroNotifier.value = false;
+    }
+    if (effectiveOutro == null ||
+        sec < effectiveOutro!.start ||
+        sec > effectiveOutro!.end) {
+      showSkipOutroNotifier.value = false;
+    }
+    if (effectiveRecap == null ||
+        sec < effectiveRecap!.start ||
+        sec > effectiveRecap!.end) {
+      showSkipRecapNotifier.value = false;
+    }
+
+    if (effectiveIntro != null && sec > effectiveIntro!.end) {
       _introDismissed = true;
     }
-    if (watchResult?.outro != null && pos.inSeconds > watchResult!.outro!.end) {
+    if (effectiveOutro != null && sec > effectiveOutro!.end) {
       _outroDismissed = true;
+    }
+    if (effectiveRecap != null && sec > effectiveRecap!.end) {
+      _recapDismissed = true;
+    }
+    final durMs = durationNotifier.value.inMilliseconds;
+    if (durMs > 0 && durMs - pos.inMilliseconds > 3000) {
+      _autoNextTriggered = false;
+      _autoNextDismissed = false;
+      _cancelAutoNextTimer();
     }
 
     try {
@@ -2649,8 +3147,9 @@ class WatchProvider extends ChangeNotifier {
     final base = _targetSeekPosition ?? positionNotifier.value;
     final target = base + delta;
     final total = durationNotifier.value;
-    final maxMs =
-        total.inMilliseconds > 0 ? total.inMilliseconds : double.maxFinite.toInt();
+    final maxMs = total.inMilliseconds > 0
+        ? total.inMilliseconds
+        : double.maxFinite.toInt();
     final clamped = Duration(
       milliseconds: target.inMilliseconds.clamp(0, maxMs),
     );
@@ -2682,7 +3181,9 @@ class WatchProvider extends ChangeNotifier {
     if (sub == null || sub.type == PlayerSubtitlesSourceType.none) {
       return 'Off';
     }
-    final matchingTrack = activeSource?.subtitles.cast<SubtitleTrack?>().firstWhere(
+    final matchingTrack = activeSource?.subtitles
+        .cast<SubtitleTrack?>()
+        .firstWhere(
           (s) =>
               s!.label == sub.name ||
               (sub.urls != null && sub.urls!.contains(s.url)),
@@ -2735,19 +3236,15 @@ class WatchProvider extends ChangeNotifier {
           .where((s) => s.type != PlayerSubtitlesSourceType.none)
           .toList();
     }
-    return activeSource?.subtitles
-            .map(
-              (s) {
-                final cached = SubtitleLoader.instance.getCached(s.url);
-                return PlayerSubtitlesSource(
-                  type: PlayerSubtitlesSourceType.memory,
-                  name: s.label,
-                  content: cached,
-                  urls: [s.url],
-                );
-              },
-            )
-            .toList() ??
+    return activeSource?.subtitles.map((s) {
+          final cached = SubtitleLoader.instance.getCached(s.url);
+          return PlayerSubtitlesSource(
+            type: PlayerSubtitlesSourceType.memory,
+            name: s.label,
+            content: cached,
+            urls: [s.url],
+          );
+        }).toList() ??
         const [];
   }
 
@@ -2755,13 +3252,14 @@ class WatchProvider extends ChangeNotifier {
   Future<void> setSubtitle(PlayerSubtitlesSource? source) async {
     final subName =
         (source == null || source.type == PlayerSubtitlesSourceType.none)
-            ? 'None'
-            : (source.name ?? 'None');
+        ? 'None'
+        : (source.name ?? 'None');
     _saveAnimePreferences(subtitleTrack: subName);
 
     if (source == null || source.type == PlayerSubtitlesSourceType.none) {
-      final noneTarget =
-          PlayerSubtitlesSource(type: PlayerSubtitlesSourceType.none);
+      final noneTarget = PlayerSubtitlesSource(
+        type: PlayerSubtitlesSourceType.none,
+      );
       _selectedSubtitle = noneTarget;
       if (betterPlayerController != null) {
         try {
@@ -2778,16 +3276,17 @@ class WatchProvider extends ChangeNotifier {
     // If the subtitle content is not yet loaded in memory, load & convert it on device
     if (target.content == null || target.content!.isEmpty) {
       final track = activeSource?.subtitles.cast<SubtitleTrack?>().firstWhere(
-            (s) =>
-                s!.label == source.name ||
-                (source.urls != null && source.urls!.contains(s.url)),
-            orElse: () => null,
-          );
+        (s) =>
+            s!.label == source.name ||
+            (source.urls != null && source.urls!.contains(s.url)),
+        orElse: () => null,
+      );
       if (track != null) {
         final loaded = await SubtitleLoader.instance.loadTrack(
           track,
-          extraHeaders:
-              activeSource != null ? _buildEffectiveHeaders(activeSource!) : null,
+          extraHeaders: activeSource != null
+              ? _buildEffectiveHeaders(activeSource!)
+              : null,
           isSelected: true,
         );
         if (loaded != null) {
@@ -2839,9 +3338,8 @@ class WatchProvider extends ChangeNotifier {
   String get currentQualityLabel {
     final track = currentQualityTrack;
     final h = track?.height ?? 0;
-    final isAuto = track == null ||
-        track == PlayerAsmsTrack.defaultTrack() ||
-        h == 0;
+    final isAuto =
+        track == null || track == PlayerAsmsTrack.defaultTrack() || h == 0;
     if (!isAuto && h > 0) {
       return '${h}p';
     }
@@ -2893,27 +3391,27 @@ class WatchProvider extends ChangeNotifier {
 
   /// Short label for player bottom controls (e.g. "FIT", "FILL", "STRETCH", "4:3").
   String get currentAspectRatioLabel => switch (_currentAspectRatio) {
-        PlayerAspectRatio.fit => 'FIT',
-        PlayerAspectRatio.zoom => 'FILL',
-        PlayerAspectRatio.stretch => 'STRETCH',
-        PlayerAspectRatio.ratio4x3 => '4:3',
-      };
+    PlayerAspectRatio.fit => 'FIT',
+    PlayerAspectRatio.zoom => 'FILL',
+    PlayerAspectRatio.stretch => 'STRETCH',
+    PlayerAspectRatio.ratio4x3 => '4:3',
+  };
 
   /// User-friendly description for HUD indicator.
   String get currentAspectRatioDescription => switch (_currentAspectRatio) {
-        PlayerAspectRatio.fit => 'Fit (16:9)',
-        PlayerAspectRatio.zoom => 'Fill Screen (Crop)',
-        PlayerAspectRatio.stretch => 'Stretch to Screen',
-        PlayerAspectRatio.ratio4x3 => 'Classic 4:3',
-      };
+    PlayerAspectRatio.fit => 'Fit (16:9)',
+    PlayerAspectRatio.zoom => 'Fill Screen (Crop)',
+    PlayerAspectRatio.stretch => 'Stretch to Screen',
+    PlayerAspectRatio.ratio4x3 => 'Classic 4:3',
+  };
 
   /// Visual icon corresponding to the current aspect ratio mode.
   IconData get currentAspectRatioIcon => switch (_currentAspectRatio) {
-        PlayerAspectRatio.fit => Icons.fit_screen_rounded,
-        PlayerAspectRatio.zoom => Icons.zoom_out_map_rounded,
-        PlayerAspectRatio.stretch => Icons.open_in_full_rounded,
-        PlayerAspectRatio.ratio4x3 => Icons.crop_3_2_rounded,
-      };
+    PlayerAspectRatio.fit => Icons.fit_screen_rounded,
+    PlayerAspectRatio.zoom => Icons.zoom_out_map_rounded,
+    PlayerAspectRatio.stretch => Icons.open_in_full_rounded,
+    PlayerAspectRatio.ratio4x3 => Icons.crop_3_2_rounded,
+  };
 
   /// Cycles sequentially through available aspect ratio modes.
   void cycleAspectRatio(double screenAspect) {
@@ -3019,8 +3517,100 @@ class WatchProvider extends ChangeNotifier {
     isControlsLockedNotifier.value = !isControlsLockedNotifier.value;
   }
 
+  bool get autoSkipIntroEnabled => _prefs.autoSkipIntro;
+  bool get autoSkipOutroEnabled => _prefs.autoSkipOutro;
+  bool get autoSkipRecapEnabled => _prefs.autoSkipRecap;
+
+  void dismissIntro() {
+    _introDismissed = true;
+    showSkipIntroNotifier.value = false;
+  }
+
+  void dismissOutro() {
+    _outroDismissed = true;
+    showSkipOutroNotifier.value = false;
+  }
+
+  void dismissRecap() {
+    _recapDismissed = true;
+    showSkipRecapNotifier.value = false;
+  }
+
+  Future<void> replayCurrentEpisode() async {
+    if (!isVideoInitialized) return;
+    isPlaybackEndedNotifier.value = false;
+    _introDismissed = false;
+    _outroDismissed = false;
+    _recapDismissed = false;
+    _autoNextTriggered = false;
+    _autoNextDismissed = false;
+    _cancelAutoNextTimer();
+    await seek(Duration.zero);
+    play();
+  }
+
+  final Map<int, ({AnimeMedia? sequel, List<AnimeMedia> recommendations})>
+  _endSuggestionsCache = {};
+
+  Future<({AnimeMedia? sequel, List<AnimeMedia> recommendations})>
+  loadEndScreenSuggestions() async {
+    final anime = _anime;
+    if (anime == null) {
+      return (sequel: null, recommendations: const <AnimeMedia>[]);
+    }
+    final cached = _endSuggestionsCache[anime.id];
+    if (cached != null) return cached;
+
+    AnimeDetails? details;
+    try {
+      final raw = await OfflineCacheRepository.instance.getAnimeDetails(
+        anime.id,
+      );
+      if (raw != null) {
+        details = AnimeDetails.fromJson(raw);
+      }
+    } catch (_) {}
+
+    if (details == null && NetworkUtils().hasInternet) {
+      try {
+        final raw = await anilistService.details(anime.id);
+        details = AnimeDetails.fromJson(raw);
+        unawaited(
+          OfflineCacheRepository.instance.saveAnimeDetails(anime.id, raw),
+        );
+      } catch (_) {}
+    }
+
+    if (details == null) {
+      return (sequel: null, recommendations: const <AnimeMedia>[]);
+    }
+
+    final adultAllowed = _prefs.enableAdultContent;
+    AnimeMedia? sequel;
+    for (final rel in details.relations) {
+      if (rel.label.toLowerCase() == 'sequel' &&
+          !rel.media.isUpcoming &&
+          (adultAllowed || !rel.media.isAdult)) {
+        sequel = rel.media;
+        break;
+      }
+    }
+
+    final recs = <AnimeMedia>[];
+    for (final rec in details.recommendations) {
+      if (rec.media.id == sequel?.id) continue;
+      if (!adultAllowed && rec.media.isAdult) continue;
+      recs.add(rec.media);
+      if (recs.length >= 8) break;
+    }
+
+    final result = (sequel: sequel, recommendations: recs);
+    _endSuggestionsCache[anime.id] = result;
+    return result;
+  }
+
   void skipIntro({bool isAuto = false}) {
-    final intro = watchResult?.intro;
+    final intro = effectiveIntro;
     if (intro == null) return;
     _introDismissed = true;
     showSkipIntroNotifier.value = false;
@@ -3031,7 +3621,7 @@ class WatchProvider extends ChangeNotifier {
   }
 
   void skipOutro({bool isAuto = false}) {
-    final outro = watchResult?.outro;
+    final outro = effectiveOutro;
     if (outro == null) return;
     _outroDismissed = true;
     showSkipOutroNotifier.value = false;
@@ -3041,12 +3631,23 @@ class WatchProvider extends ChangeNotifier {
     seek(Duration(seconds: outro.end + 1));
   }
 
+  void skipRecap({bool isAuto = false}) {
+    final recap = effectiveRecap;
+    if (recap == null) return;
+    _recapDismissed = true;
+    showSkipRecapNotifier.value = false;
+    if (isAuto) {
+      showHudNotice('Recap Skipped', Icons.fast_forward_rounded);
+    }
+    seek(Duration(seconds: recap.end + 1));
+  }
+
   /// Pauses playback and stops audio when user switches to Info tab or leaves screen.
   void handleTabVisibility(bool isVisible) {
     if (!isVisible) {
       _currentRequestId++;
       _flushWatchTime(syncTimerAfter: false);
-      betterPlayerController?.pause();
+      _safePauseController(betterPlayerController);
       isPlayingNotifier.value = false;
       _cancelAutoNextTimer();
       if (state == WatchState.loadingStream || state == WatchState.playing) {
@@ -3076,6 +3677,7 @@ class WatchProvider extends ChangeNotifier {
     positionNotifier.value = Duration.zero;
     durationNotifier.value = Duration.zero;
     bufferedNotifier.value = Duration.zero;
+    isPlaybackEndedNotifier.value = false;
   }
 
   void _updateBufferedProgress() {
@@ -3133,7 +3735,9 @@ class WatchProvider extends ChangeNotifier {
   }
 
   void _onPlaybackStarted() {
-    if (_hasRecordedPlaybackStart || _isDisposed || currentEpisode == null) return;
+    if (_hasRecordedPlaybackStart || _isDisposed || currentEpisode == null) {
+      return;
+    }
     _hasRecordedPlaybackStart = true;
     _saveWatchState(currentEpisode!);
     _autoUpdateWatchStatusOnPlay();
@@ -3181,7 +3785,9 @@ class WatchProvider extends ChangeNotifier {
   Future<void> _autoUpdateWatchStatusOnPlay() async {
     if (_anime == null) return;
     try {
-      final status = await CollectionRepository.instance.getAnimeStatus(_anime!.id);
+      final status = await CollectionRepository.instance.getAnimeStatus(
+        _anime!.id,
+      );
       if (status == null || status == 'plan_to_watch') {
         await CollectionRepository.instance.setAnimeStatus(_anime!, 'watching');
       }
@@ -3195,14 +3801,21 @@ class WatchProvider extends ChangeNotifier {
     if (_anime == null) return;
     try {
       final totalEps = _anime!.episodes;
-      final isLastEpByCount = totalEps != null && totalEps > 0 && episodeNumber >= totalEps;
-      final hasNextInList = allEpisodesForAudio.any((e) => e.number > episodeNumber);
+      final isLastEpByCount =
+          totalEps != null && totalEps > 0 && episodeNumber >= totalEps;
+      final hasNextInList = allEpisodesForAudio.any(
+        (e) => e.number > episodeNumber,
+      );
       final isAnimeFinished = _anime!.status == 'FINISHED';
 
       if (isLastEpByCount || (!hasNextInList && isAnimeFinished)) {
-        final currentStatus = await CollectionRepository.instance.getAnimeStatus(_anime!.id);
+        final currentStatus = await CollectionRepository.instance
+            .getAnimeStatus(_anime!.id);
         if (currentStatus != 'completed') {
-          await CollectionRepository.instance.setAnimeStatus(_anime!, 'completed');
+          await CollectionRepository.instance.setAnimeStatus(
+            _anime!,
+            'completed',
+          );
           _showNotice('Completed "${_anime!.title}"! Moved to Completed list.');
         }
       }
@@ -3211,9 +3824,78 @@ class WatchProvider extends ChangeNotifier {
     }
   }
 
+  void _applyPreferredEmbeddedAudioTrack() {
+    if (_embeddedAudioTrackApplied) return;
+    final tracks = availableEmbeddedAudioTracks;
+    if (tracks.isEmpty) return;
+
+    final perAnimePref = _preferredStreamAudio?.trim().toLowerCase();
+    final globalDubPref = _prefs.preferredDubLanguage.trim().toLowerCase();
+
+    dynamic match;
+    if (perAnimePref != null && perAnimePref.isNotEmpty) {
+      match = tracks
+          .where(
+            (t) => SharedPreferencesService.matchesAudioTrack(
+              perAnimePref,
+              label: t.label,
+              language: t.language,
+            ),
+          )
+          .firstOrNull;
+    } else if (selectedAudio == StreamAudio.sub) {
+      final origLang = SharedPreferencesService.originalLanguageForCountry(
+        _anime?.countryOfOrigin,
+      );
+      match = tracks
+          .where(
+            (t) => SharedPreferencesService.matchesAudioTrack(
+              origLang,
+              label: t.label,
+              language: t.language,
+            ),
+          )
+          .firstOrNull;
+      if (match == null &&
+          globalDubPref.isNotEmpty &&
+          globalDubPref != 'default') {
+        match = tracks
+            .where(
+              (t) => SharedPreferencesService.matchesAudioTrack(
+                globalDubPref,
+                label: t.label,
+                language: t.language,
+              ),
+            )
+            .firstOrNull;
+      }
+    } else if (globalDubPref.isNotEmpty && globalDubPref != 'default') {
+      match = tracks
+          .where(
+            (t) => SharedPreferencesService.matchesAudioTrack(
+              globalDubPref,
+              label: t.label,
+              language: t.language,
+            ),
+          )
+          .firstOrNull;
+    }
+
+    _embeddedAudioTrackApplied = true;
+    if (match != null) {
+      try {
+        betterPlayerController?.setAudioTrack(match);
+        _safeNotifyListeners();
+      } catch (e) {
+        log.w('_applyPreferredEmbeddedAudioTrack error: $e');
+      }
+    }
+  }
+
   void _applyPreferredQualityTrack() {
     final isExplicitAuto = _preferredQuality?.toLowerCase() == 'manual_auto';
-    final hasSpecificOverride = _preferredQuality != null &&
+    final hasSpecificOverride =
+        _preferredQuality != null &&
         _preferredQuality!.isNotEmpty &&
         _preferredQuality!.toLowerCase() != 'default' &&
         _preferredQuality!.toLowerCase() != 'auto' &&
@@ -3365,11 +4047,13 @@ class WatchProvider extends ChangeNotifier {
       isBufferingNotifier.dispose();
       showSkipIntroNotifier.dispose();
       showSkipOutroNotifier.dispose();
+      showSkipRecapNotifier.dispose();
       isControlsLockedNotifier.dispose();
       isSpeedBoostedNotifier.dispose();
       volumeNotifier.dispose();
       brightnessNotifier.dispose();
       autoNextCountdownNotifier.dispose();
+      isPlaybackEndedNotifier.dispose();
       isInitializedNotifier.dispose();
       isFullScreenNotifier.dispose();
     } catch (_) {}

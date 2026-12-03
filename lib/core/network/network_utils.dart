@@ -223,19 +223,41 @@ class NetworkUtils with WidgetsBindingObserver {
   ) async {
     final completer = Completer<T>();
     StreamSubscription<List<ConnectivityResult>>? sub;
+    Timer? timeoutTimer;
 
-    sub = _connectivity.onConnectivityChanged.listen((results) async {
-      if (results.any((r) => r != ConnectivityResult.none)) {
-        await sub?.cancel();
-        await Future.delayed(retryDelay);
-        try {
-          final result = await request();
-          if (!completer.isCompleted) completer.complete(result);
-        } catch (e) {
-          if (!completer.isCompleted) completer.completeError(e);
-        }
+    Future<void> triggerRetry() async {
+      if (completer.isCompleted) return;
+      timeoutTimer?.cancel();
+      await sub?.cancel();
+      await Future<void>.delayed(retryDelay);
+      try {
+        final result = await request();
+        if (!completer.isCompleted) completer.complete(result);
+      } catch (e) {
+        if (!completer.isCompleted) completer.completeError(e);
+      }
+    }
+
+    timeoutTimer = Timer(const Duration(seconds: 30), () async {
+      await sub?.cancel();
+      if (!completer.isCompleted) {
+        completer.completeError(
+          NoInternetException('No internet connection available'),
+        );
       }
     });
+
+    sub = _connectivity.onConnectivityChanged.listen((results) {
+      if (results.any((r) => r != ConnectivityResult.none)) {
+        triggerRetry();
+      }
+    });
+
+    // Guard against connectivity returning before the stream listener attached.
+    final current = await _connectivity.checkConnectivity();
+    if (current.any((r) => r != ConnectivityResult.none)) {
+      unawaited(triggerRetry());
+    }
 
     return completer.future;
   }

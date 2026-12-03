@@ -62,10 +62,7 @@ Future<T?> showOneUiBottomSheet<T>({
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius)),
     ),
-    builder: (ctx) => Theme(
-      data: callerTheme,
-      child: builder(ctx),
-    ),
+    builder: (ctx) => Theme(data: callerTheme, child: builder(ctx)),
   );
 }
 
@@ -85,6 +82,7 @@ Future<bool?> showOneUiConfirmSheet({
 }) {
   return showOneUiBottomSheet<bool>(
     context: context,
+    useRootNavigator: false,
     builder: (ctx) {
       final cs = Theme.of(ctx).colorScheme;
       final confirmStyle = FilledButton.styleFrom(
@@ -103,16 +101,14 @@ Future<bool?> showOneUiConfirmSheet({
               const OneUiDragHandle(margin: EdgeInsets.only(bottom: 14)),
               Text(
                 title,
-                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                style: Theme.of(ctx).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
               Text(
                 message,
-                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
+                style: Theme.of(ctx).textTheme.bodyMedium
+                    ?.copyWith(color: cs.onSurfaceVariant),
               ),
               const SizedBox(height: 20),
               Row(

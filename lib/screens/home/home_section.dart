@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:aniways/core/responsive.dart';
+import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/core/widgets/anime_states.dart';
 import 'package:aniways/providers/anime_lists.dart';
@@ -162,28 +163,9 @@ class _HomeSectionState extends State<HomeSection> {
     final posterHeight = cardWidth / kPosterAspect;
     // Enough skeletons to fill the row on any width.
     final skeletons = (context.contentWidth / (cardWidth + 12)).ceil() + 1;
-    final rowHeight = posterHeight + animeCardTextHeight(context);
 
     final Widget body;
-    if (state.items.isNotEmpty) {
-      body = SizedBox(
-        height: rowHeight,
-        child: ListView.separated(
-          controller: _scroll,
-          scrollDirection: Axis.horizontal,
-          clipBehavior:
-              Clip.none, // let cards scale past the row without being cut
-          padding: EdgeInsets.symmetric(horizontal: inset),
-          itemCount: state.items.length,
-          separatorBuilder: (context, index) => const SizedBox(width: 12),
-          itemBuilder: (context, index) => AnimeCard(
-            anime: state.items[index],
-            width: cardWidth,
-            heroPrefix: 'home-${widget.type.name}',
-          ),
-        ),
-      );
-    } else if (state.hasError) {
+    if (state.hasError && state.items.isEmpty) {
       body = Padding(
         padding: EdgeInsets.symmetric(horizontal: inset),
         child: ErrorCard(
@@ -192,16 +174,61 @@ class _HomeSectionState extends State<HomeSection> {
         ),
       );
     } else {
-      body = SizedBox(
-        height: rowHeight,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.symmetric(horizontal: inset),
-          itemCount: skeletons,
-          separatorBuilder: (context, index) => const SizedBox(width: 12),
-          itemBuilder: (context, index) => AnimeCardSkeleton(width: cardWidth),
-        ),
+      body = ValueListenableBuilder<AnimeGridConfig>(
+        valueListenable: SharedPreferencesService().gridLayoutNotifier,
+        builder: (context, gridConfig, _) {
+          final cardStyle = gridConfig.effectiveCardStyle;
+          final rowHeight =
+              posterHeight +
+              animeCardTextHeight(
+                context,
+                showTitle: gridConfig.showTitle,
+                showSubtitle: gridConfig.showSubtitle,
+                cardStyle: cardStyle,
+              );
+
+          if (state.items.isNotEmpty) {
+            return SizedBox(
+              height: rowHeight,
+              child: ListView.separated(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                clipBehavior:
+                    Clip.none, // let cards scale past the row without being cut
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                itemCount: state.items.length,
+                separatorBuilder: (context, index) =>
+                    const SizedBox(width: 12),
+                itemBuilder: (context, index) => AnimeCard(
+                  anime: state.items[index],
+                  width: cardWidth,
+                  heroPrefix: 'home-${widget.type.name}',
+                  showScoreBadge: gridConfig.showScoreBadge,
+                  showTitle: gridConfig.showTitle,
+                  showSubtitle: gridConfig.showSubtitle,
+                  cardStyle: cardStyle,
+                ),
+              ),
+            );
+          }
+
+          return SizedBox(
+            height: rowHeight,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              itemCount: skeletons,
+              separatorBuilder: (context, index) => const SizedBox(width: 12),
+              itemBuilder: (context, index) => AnimeCardSkeleton(
+                width: cardWidth,
+                showTitle: gridConfig.showTitle,
+                showSubtitle: gridConfig.showSubtitle,
+                cardStyle: cardStyle,
+              ),
+            ),
+          );
+        },
       );
     }
 

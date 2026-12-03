@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'package:aniways/core/network/network_utils.dart';
+import 'package:aniways/core/storage/shared_preferences_service.dart';
 import 'package:aniways/core/widgets/anime_card.dart';
 import 'package:aniways/providers/anime_lists.dart';
 
@@ -131,25 +132,43 @@ class _SkeletonPainter extends CustomPainter {
 
 /// Placeholder for [AnimeCard].
 class AnimeCardSkeleton extends StatelessWidget {
-  const AnimeCardSkeleton({super.key, this.width});
+  const AnimeCardSkeleton({
+    super.key,
+    this.width,
+    this.showTitle = true,
+    this.showSubtitle = true,
+    this.cardStyle = AnimeGridCardStyle.classic,
+    this.compact = false,
+  });
 
   final double? width;
+  final bool showTitle;
+  final bool showSubtitle;
+  final AnimeGridCardStyle cardStyle;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final isOverlay = !compact && cardStyle == AnimeGridCardStyle.overlay;
+    final radius = compact ? 14.0 : kPosterRadius;
+
     return SizedBox(
       width: width,
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           AspectRatio(
             aspectRatio: kPosterAspect,
-            child: Skeleton(radius: kPosterRadius),
+            child: Skeleton(radius: radius),
           ),
-          SizedBox(height: 10),
-          Skeleton(height: 12, radius: 6),
-          SizedBox(height: 6),
-          Skeleton(width: 70, height: 10, radius: 6),
+          if (!isOverlay && (showTitle || showSubtitle)) ...[
+            SizedBox(height: compact ? 6 : 10),
+            if (showTitle) Skeleton(height: compact ? 10 : 12, radius: 6),
+            if (showTitle && showSubtitle) SizedBox(height: compact ? 4 : 6),
+            if (showSubtitle)
+              Skeleton(width: compact ? 52 : 70, height: compact ? 8 : 10, radius: 6),
+          ],
         ],
       ),
     );

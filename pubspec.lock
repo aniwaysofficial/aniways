@@ -61,26 +61,26 @@ packages:
     dependency: "direct main"
     description:
       name: better_player
-      sha256: "0480d2e086413cad1b8cac7437f2bf59dc9cf74655b5cf255fb8c3cab5e8b539"
+      sha256: a63556e62d64705433c3d056514ccdcbaf6a5d55adc065608848ab5c689b3fd6
       url: "https://pub.dev"
     source: hosted
-    version: "1.37.0"
+    version: "1.39.0"
   better_player_android:
     dependency: transitive
     description:
       name: better_player_android
-      sha256: "24d3ce6c357186e0ec1eed63519e47a552bdc497ad48556f32593f5d6b406672"
+      sha256: "9e074251038a087c31683d371ee573c39f200d3e6f85454ea612320dba65688f"
       url: "https://pub.dev"
     source: hosted
-    version: "1.13.1"
+    version: "1.14.0"
   better_player_ios:
     dependency: transitive
     description:
       name: better_player_ios
-      sha256: "1cef0f866374217ebcb0c984a4a014c9a8f5bce6b219666b0d5b58fd4ec20bc1"
+      sha256: "03186ef3ecdeb37a120486cf988b005e0b46cdc52308037e7f4aee36bfee6f8d"
       url: "https://pub.dev"
     source: hosted
-    version: "1.14.0"
+    version: "1.16.0"
   better_player_linux:
     dependency: transitive
     description:
@@ -93,26 +93,26 @@ packages:
     dependency: transitive
     description:
       name: better_player_macos
-      sha256: "2831557fc4a8617e21631180bc1b60ac4f4535f383b918eb20ab1c14fd4e00ff"
+      sha256: "90f6fc0e354b034043850661a7c4e39ac34261ff7cc21c2895ea7bded126d15c"
       url: "https://pub.dev"
     source: hosted
-    version: "1.9.0"
+    version: "1.10.0"
   better_player_platform_interface:
     dependency: transitive
     description:
       name: better_player_platform_interface
-      sha256: e5218199dd12ffe6f43c01d5cdeecad0b53125926f8da8c3f4b90136d8b55ec1
+      sha256: "9ee3301e17e3a2a937760bfdd8c4b70800cd01bcc636c85c45a4be71bbaa1a45"
       url: "https://pub.dev"
     source: hosted
-    version: "1.8.0"
+    version: "1.8.1"
   better_player_web:
     dependency: transitive
     description:
       name: better_player_web
-      sha256: d7b365221f7724f22d3fef7840e45af2493a784e2429a30e980f807bcb7c9539
+      sha256: e365a08e8041d56980fb87e577274e255543fcf377124c40880f189f00b6cf4b
       url: "https://pub.dev"
     source: hosted
-    version: "1.6.1"
+    version: "1.7.0"
   better_player_windows:
     dependency: transitive
     description:

@@ -52,23 +52,31 @@ class _TimelineSeekbarState extends State<TimelineSeekbar> {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Track with intro / outro markers
+                  // Track with intro / outro / recap markers
                   Stack(
                     alignment: Alignment.center,
                     children: [
-                      // Intro marker line
-                      if (wp.watchResult?.intro != null &&
+                      // Recap marker line
+                      if (wp.effectiveRecap != null &&
                           totalDuration.inSeconds > 0)
                         MarkerLine(
-                          range: wp.watchResult!.intro!,
+                          range: wp.effectiveRecap!,
+                          total: totalDuration.inSeconds,
+                          color: Colors.cyanAccent.withValues(alpha: 0.75),
+                        ),
+                      // Intro marker line
+                      if (wp.effectiveIntro != null &&
+                          totalDuration.inSeconds > 0)
+                        MarkerLine(
+                          range: wp.effectiveIntro!,
                           total: totalDuration.inSeconds,
                           color: Colors.amber.withValues(alpha: 0.8),
                         ),
                       // Outro marker line
-                      if (wp.watchResult?.outro != null &&
+                      if (wp.effectiveOutro != null &&
                           totalDuration.inSeconds > 0)
                         MarkerLine(
-                          range: wp.watchResult!.outro!,
+                          range: wp.effectiveOutro!,
                           total: totalDuration.inSeconds,
                           color: Colors.amber.withValues(alpha: 0.8),
                         ),
@@ -215,19 +223,26 @@ class _TimelineSeekbarState extends State<TimelineSeekbar> {
                                 ),
                                 const SizedBox(width: 12),
 
-                                // Audio Track (Sub / Dub) Button
+                                // Audio Track (Sub / Dub / Multi-Audio) Button
                                 PlayerActionButton(
-                                  icon: isDub
+                                  icon: isDub || wp.hasMultiEmbeddedAudio
                                       ? Icons.record_voice_over_rounded
                                       : Icons.record_voice_over_outlined,
-                                  label: isDub ? 'DUB' : 'SUB',
-                                  tooltip: hasDub
-                                      ? (isDub
-                                            ? 'Audio: Dubbed (Tap for Sub)'
-                                            : 'Audio: Subtitled (Tap for Dub)')
-                                      : 'Audio: Subtitled (Dub unavailable)',
-                                  isActive: isDub,
-                                  isEnabled: hasDub || isDub,
+                                  label: wp.hasMultiEmbeddedAudio
+                                      ? wp.currentEmbeddedAudioLabel
+                                      : (isDub ? 'DUB' : 'SUB'),
+                                  tooltip: wp.hasMultiEmbeddedAudio
+                                      ? 'Audio: ${wp.currentEmbeddedAudioLabel} (Tap to switch)'
+                                      : (hasDub
+                                            ? (isDub
+                                                  ? 'Audio: Dubbed (Tap for Sub)'
+                                                  : 'Audio: Subtitled (Tap for Dub)')
+                                            : 'Audio: Subtitled (Dub unavailable)'),
+                                  isActive: isDub || wp.hasMultiEmbeddedAudio,
+                                  isEnabled:
+                                      hasDub ||
+                                      isDub ||
+                                      wp.hasMultiEmbeddedAudio,
                                   accent: widget.accent,
                                   onTap: () {
                                     widget.onInteract();

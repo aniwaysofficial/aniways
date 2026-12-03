@@ -143,7 +143,9 @@ void main() async {
   );
 
   // In debug mode or if user disabled crash reporting in settings, launch app directly without Sentry initialization
-  if (kDebugMode || !SharedPreferencesService().isCrashReportingEnabled) {
+  if (kDebugMode ||
+      kProfileMode ||
+      !SharedPreferencesService().isCrashReportingEnabled) {
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
       log.e(
@@ -243,6 +245,7 @@ class _AniwaysAppState extends State<AniwaysApp> {
               navigatorObservers: [
                 _rootObserver,
                 if (!kDebugMode &&
+                    !kProfileMode &&
                     SharedPreferencesService().isCrashReportingEnabled)
                   SentryNavigatorObserver(),
               ],
@@ -334,4 +337,3 @@ class _RootOverlayObserver extends NavigatorObserver {
     _sync();
   }
 }
-

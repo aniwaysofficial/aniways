@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:aniways/core/database/app_database.dart';
 import 'package:aniways/core/database/repositories/download_repository.dart';
+import 'package:aniways/core/helpers.dart';
 import 'package:aniways/core/network/extractor_service.dart';
 import 'package:aniways/core/services/download_manager.dart';
 import 'package:aniways/core/services/image_cache_service.dart';
@@ -10,6 +11,7 @@ import 'package:aniways/core/widgets/aniways_snackbar.dart';
 import 'package:aniways/core/widgets/one_ui_bottom_sheet.dart';
 import 'package:aniways/models/anime_media.dart';
 import 'package:aniways/providers/watch_provider.dart';
+import 'package:aniways/screens/details/watch/widgets/stream_audio_download_sheet.dart';
 
 /// Opens a bottom sheet providing manual episode watch state controls:
 /// - Mark episode watched / unwatched
@@ -17,7 +19,7 @@ import 'package:aniways/providers/watch_provider.dart';
 /// - Unmark previous episodes
 /// - Quick play episode
 Future<void> showEpisodeWatchOptionsSheet(
-  BuildContext context, {
+  BuildContext hostContext, {
   required EpisodeItem episode,
   required WatchProvider watchProvider,
   required AnimeMedia anime,
@@ -25,9 +27,10 @@ Future<void> showEpisodeWatchOptionsSheet(
   VoidCallback? onPlay,
 }) async {
   await showOneUiBottomSheet<void>(
-    context: context,
+    context: hostContext,
     useRootNavigator: false,
     builder: (ctx) => _EpisodeWatchOptionsContent(
+      hostContext: hostContext,
       episode: episode,
       watchProvider: watchProvider,
       anime: anime,
@@ -39,6 +42,7 @@ Future<void> showEpisodeWatchOptionsSheet(
 
 class _EpisodeWatchOptionsContent extends StatelessWidget {
   const _EpisodeWatchOptionsContent({
+    required this.hostContext,
     required this.episode,
     required this.watchProvider,
     required this.anime,
@@ -46,11 +50,45 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
     this.onPlay,
   });
 
+  final BuildContext hostContext;
+
   final EpisodeItem episode;
   final WatchProvider watchProvider;
   final AnimeMedia anime;
   final Color accent;
   final VoidCallback? onPlay;
+
+  static const _fullToShortMonths = <String, String>{
+    'January': 'Jan',
+    'February': 'Feb',
+    'March': 'Mar',
+    'April': 'Apr',
+    'June': 'Jun',
+    'July': 'Jul',
+    'August': 'Aug',
+    'September': 'Sep',
+    'October': 'Oct',
+    'November': 'Nov',
+    'December': 'Dec',
+  };
+
+  String? _formatShortAirDate(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final trimmed = raw.trim();
+    final dt = DateTime.tryParse(trimmed);
+    if (dt != null) {
+      final m = (dt.month >= 1 && dt.month <= 12)
+          ? kShortMonths[dt.month - 1]
+          : '';
+      return '$m ${dt.day}, ${dt.year}';
+    }
+    for (final entry in _fullToShortMonths.entries) {
+      if (trimmed.startsWith(entry.key)) {
+        return trimmed.replaceFirst(entry.key, entry.value);
+      }
+    }
+    return trimmed;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -60,8 +98,6 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
 
     final watchedPercent = watchProvider.watchedPercentages[episode.number];
     final isCompleted = watchedPercent != null && watchedPercent >= 0.90;
-    final isCurrentPlaying =
-        watchProvider.currentEpisode?.number == episode.number;
 
     // Check if any episode up to this one has any watch progress
     final hasWatchedPrevious =
@@ -84,6 +120,21 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
             : !isCompleted);
 
     final thumbUrl = episode.image ?? anime.bannerUrl ?? anime.coverUrl;
+    final progress = watchProvider.episodeProgressMap[episode.number];
+    final hasWatchProgress = progress != null &&
+        progress.position > Duration.zero &&
+        progress.duration > Duration.zero &&
+        !isCompleted;
+    final durationLabel =
+        (episode.duration != null && episode.duration! > 0)
+            ? '${episode.duration! ~/ 60}m'
+            : '';
+    final timeLabel = hasWatchProgress
+        ? '${formatDuration(progress.position)} / ${formatDuration(progress.duration)}'
+        : durationLabel;
+    final formattedAirDate = _formatShortAirDate(episode.airDate);
+    final description = episode.description?.trim();
+    final hasDescription = description != null && description.isNotEmpty;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -97,7 +148,7 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
 
             // ── Episode Info Card ──
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: cs.surfaceContainerHigh,
                 borderRadius: BorderRadius.circular(16),
@@ -106,127 +157,248 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
                   width: 0.8,
                 ),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Thumbnail preview
-                  SizedBox(
-                    width: 104,
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (thumbUrl != null)
-                              CachedNetworkImage(
-                                imageUrl: thumbUrl,
-                                cacheManager: ImageCacheService.animeImageCache,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, _, _) => Container(
-                                  color: cs.surfaceContainerHighest,
-                                  child: Icon(
-                                    Icons.movie_rounded,
-                                    color: cs.onSurfaceVariant.withValues(
-                                      alpha: 0.5,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Thumbnail preview
+                      SizedBox(
+                        width: 112,
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (thumbUrl != null)
+                                  CachedNetworkImage(
+                                    imageUrl: thumbUrl,
+                                    cacheManager:
+                                        ImageCacheService.animeImageCache,
+                                    fit: BoxFit.cover,
+                                    errorWidget: (_, _, _) => Container(
+                                      color: cs.surfaceContainerHighest,
+                                      child: Icon(
+                                        Icons.movie_rounded,
+                                        color: cs.onSurfaceVariant.withValues(
+                                          alpha: 0.5,
+                                        ),
+                                        size: 22,
+                                      ),
                                     ),
-                                    size: 22,
+                                  )
+                                else
+                                  Container(
+                                    color: cs.surfaceContainerHighest,
+                                    child: Icon(
+                                      Icons.movie_rounded,
+                                      color: cs.onSurfaceVariant.withValues(
+                                        alpha: 0.5,
+                                      ),
+                                      size: 22,
+                                    ),
                                   ),
-                                ),
-                              )
-                            else
-                              Container(
-                                color: cs.surfaceContainerHighest,
-                                child: Icon(
-                                  Icons.movie_rounded,
-                                  color: cs.onSurfaceVariant.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                  size: 22,
-                                ),
-                              ),
 
-                            if (episode.filler)
-                              Positioned(
-                                top: 4,
-                                left: 4,
-                                child: Container(
+                                if (episode.filler || episode.recap)
+                                  Positioned(
+                                    top: 4,
+                                    left: 4,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: (episode.filler
+                                                ? Colors.amber.shade900
+                                                : Colors.blueGrey.shade800)
+                                            .withValues(alpha: 0.88),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        episode.filler ? 'FILLER' : 'RECAP',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 7.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.3,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+
+                                // Watched Progress Bar
+                                if (watchedPercent != null && watchedPercent > 0)
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: LinearProgressIndicator(
+                                      value: watchedPercent,
+                                      minHeight: 2.5,
+                                      backgroundColor: Colors.black54,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        isCompleted ? Colors.green : accent,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(width: 12),
+
+                      // Details
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'EPISODE ${episode.number}',
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 10.5,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                                Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 1.5,
+                                    horizontal: 5,
+                                    vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.amber.shade900.withValues(
-                                      alpha: 0.85,
-                                    ),
+                                    color: cs.surfaceContainerHighest,
                                     borderRadius: BorderRadius.circular(4),
                                   ),
-                                  child: const Text(
-                                    'FILLER',
+                                  child: Text(
+                                    episode.audio.name.toUpperCase(),
                                     style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 7.5,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.3,
+                                      color: cs.onSurfaceVariant,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.4,
                                     ),
                                   ),
                                 ),
-                              ),
-
-                            // Watched Progress Bar
-                            if (watchedPercent != null && watchedPercent > 0)
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                child: LinearProgressIndicator(
-                                  value: watchedPercent,
-                                  minHeight: 2.5,
-                                  backgroundColor: Colors.black54,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    isCompleted ? Colors.green : accent,
+                                if (isCompleted)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.green.withValues(
+                                        alpha: isDark ? 0.22 : 0.14,
+                                      ),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      'WATCHED',
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? Colors.green.shade300
+                                            : Colors.green.shade700,
+                                        fontSize: 8.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              episode.title.isNotEmpty
+                                  ? episode.title
+                                  : 'Episode ${episode.number}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: cs.onSurface,
+                                fontSize: 13.5,
+                                height: 1.25,
                               ),
+                            ),
+                            if (formattedAirDate != null ||
+                                timeLabel.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Row(
+                                children: [
+                                  if (formattedAirDate != null)
+                                    Flexible(
+                                      child: Text(
+                                        formattedAirDate,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              fontSize: 11,
+                                              color: cs.onSurfaceVariant
+                                                  .withValues(alpha: 0.78),
+                                            ),
+                                      ),
+                                    ),
+                                  if (formattedAirDate != null &&
+                                      timeLabel.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                      ),
+                                      child: Text(
+                                        '•',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: cs.onSurfaceVariant
+                                              .withValues(alpha: 0.45),
+                                        ),
+                                      ),
+                                    ),
+                                  if (timeLabel.isNotEmpty)
+                                    Text(
+                                      timeLabel,
+                                      maxLines: 1,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: hasWatchProgress
+                                                ? accent
+                                                : cs.onSurfaceVariant
+                                                    .withValues(alpha: 0.78),
+                                          ),
+                                    ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),
-                    ),
+                    ],
                   ),
-
-                  const SizedBox(width: 12),
-
-                  // Details
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'EPISODE ${episode.number}',
-                          style: TextStyle(
-                            color: accent,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 11,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          episode.title.isNotEmpty
-                              ? episode.title
-                              : 'Episode ${episode.number}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface,
-                            fontSize: 13,
-                            height: 1.25,
-                          ),
-                        ),
-                      ],
+                  if (hasDescription) ...[
+                    const SizedBox(height: 10),
+                    Divider(
+                      height: 1,
+                      color: cs.outlineVariant.withValues(alpha: 0.2),
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    _ExpandableEpisodeDescription(
+                      text: description,
+                      accent: accent,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -379,6 +551,17 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
                             onTap: () async {
                               HapticFeedback.mediumImpact();
                               Navigator.of(context).pop();
+                              final pick =
+                                  await pickStreamAudioTracksForDownload(
+                                    hostContext,
+                                    anime: anime,
+                                    episode: episode,
+                                    audio: episode.audio.name,
+                                    preferredProviderId:
+                                        watchProvider.selectedProviderId,
+                                    watchProvider: watchProvider,
+                                  );
+                              if (!pick.proceed) return;
                               await DownloadManager.instance
                                   .cancelAndDeleteDownload(
                                     anime.id,
@@ -394,10 +577,11 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
                                 preferredProviderId:
                                     watchProvider.selectedProviderId,
                                 episodeIdHint: episode.id,
+                                selectedStreamAudios: pick.selectedTracks,
                               );
-                              if (context.mounted) {
+                              if (hostContext.mounted) {
                                 AniwaysSnackBar.show(
-                                  context,
+                                  hostContext,
                                   message:
                                       'Re-downloading Episode ${episode.number} from ${watchProvider.selectedProviderId}',
                                   icon: Icons.download_rounded,
@@ -494,19 +678,43 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
                         onTap: () async {
                           HapticFeedback.lightImpact();
                           Navigator.of(context).pop();
-                          await DownloadManager.instance.enqueueEpisode(
-                            anime: anime,
-                            episodeNumber: episode.number,
-                            audio: episode.audio.name,
-                            episodeTitle: episode.title,
-                            episodeThumbnail: episode.image,
-                            preferredProviderId:
-                                watchProvider.selectedProviderId,
-                            episodeIdHint: episode.id,
-                          );
-                          if (context.mounted) {
+                          if (status != DownloadStatus.paused) {
+                            final pick = await pickStreamAudioTracksForDownload(
+                              hostContext,
+                              anime: anime,
+                              episode: episode,
+                              audio: episode.audio.name,
+                              preferredProviderId:
+                                  watchProvider.selectedProviderId,
+                              watchProvider: watchProvider,
+                            );
+                            if (!pick.proceed) return;
+                            await DownloadManager.instance.enqueueEpisode(
+                              anime: anime,
+                              episodeNumber: episode.number,
+                              audio: episode.audio.name,
+                              episodeTitle: episode.title,
+                              episodeThumbnail: episode.image,
+                              preferredProviderId:
+                                  watchProvider.selectedProviderId,
+                              episodeIdHint: episode.id,
+                              selectedStreamAudios: pick.selectedTracks,
+                            );
+                          } else {
+                            await DownloadManager.instance.enqueueEpisode(
+                              anime: anime,
+                              episodeNumber: episode.number,
+                              audio: episode.audio.name,
+                              episodeTitle: episode.title,
+                              episodeThumbnail: episode.image,
+                              preferredProviderId:
+                                  watchProvider.selectedProviderId,
+                              episodeIdHint: episode.id,
+                            );
+                          }
+                          if (hostContext.mounted) {
                             AniwaysSnackBar.show(
-                              context,
+                              hostContext,
                               message:
                                   'Queued Episode ${episode.number} for download',
                               icon: Icons.download_rounded,
@@ -523,7 +731,7 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
             ),
 
             // ── Watch Actions List ──
-            // 1. Mark watched / unwatched
+            // 1. Mark watched / unwatched / clear partial progress
             if (isCompleted)
               _ActionTile(
                 icon: Icons.remove_done_rounded,
@@ -547,7 +755,7 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
                   }
                 },
               )
-            else
+            else ...[
               _ActionTile(
                 icon: Icons.check_circle_outline_rounded,
                 iconColor: Colors.green.shade400,
@@ -570,6 +778,34 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
                   }
                 },
               ),
+              if ((watchedPercent != null && watchedPercent > 0) ||
+                  hasWatchProgress) ...[
+                const SizedBox(height: 6),
+                _ActionTile(
+                  icon: Icons.remove_done_rounded,
+                  iconColor: Colors.orange.shade400,
+                  iconBgColor: Colors.orange.withValues(
+                    alpha: isDark ? 0.18 : 0.12,
+                  ),
+                  title: 'Clear watch progress',
+                  subtitle: 'Reset Episode ${episode.number} to unwatched',
+                  onTap: () async {
+                    HapticFeedback.mediumImpact();
+                    Navigator.of(context).pop();
+                    await watchProvider.markEpisodeUnwatched(episode);
+                    if (context.mounted) {
+                      AniwaysSnackBar.show(
+                        context,
+                        message:
+                            'Cleared watch progress for Episode ${episode.number}',
+                        icon: Icons.history_toggle_off_rounded,
+                        customAccent: accent,
+                      );
+                    }
+                  },
+                ),
+              ],
+            ],
 
             // 2. Mark previous episodes watched (only if there are unwatched prior episodes)
             if (hasUnwatchedPrevious) ...[
@@ -619,25 +855,6 @@ class _EpisodeWatchOptionsContent extends StatelessWidget {
                       customAccent: accent,
                     );
                   }
-                },
-              ),
-            ],
-
-            // 4. Play episode action (if not currently playing)
-            if (!isCurrentPlaying && onPlay != null) ...[
-              const SizedBox(height: 6),
-              _ActionTile(
-                icon: Icons.play_arrow_rounded,
-                iconColor: accent,
-                iconBgColor: accent.withValues(alpha: isDark ? 0.22 : 0.14),
-                title: 'Play Episode ${episode.number}',
-                subtitle: episode.title.isNotEmpty
-                    ? episode.title
-                    : 'Start playback now',
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  Navigator.of(context).pop();
-                  onPlay!();
                 },
               ),
             ],
@@ -722,6 +939,82 @@ class _ActionTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ExpandableEpisodeDescription extends StatefulWidget {
+  const _ExpandableEpisodeDescription({
+    required this.text,
+    required this.accent,
+  });
+
+  final String text;
+  final Color accent;
+
+  @override
+  State<_ExpandableEpisodeDescription> createState() =>
+      _ExpandableEpisodeDescriptionState();
+}
+
+class _ExpandableEpisodeDescriptionState
+    extends State<_ExpandableEpisodeDescription> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final style = theme.textTheme.bodySmall?.copyWith(
+      fontSize: 11.5,
+      color: cs.onSurfaceVariant.withValues(alpha: 0.84),
+      height: 1.35,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.text, style: style),
+          maxLines: 3,
+          textDirection: Directionality.of(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final overflows = painter.didExceedMaxLines;
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: overflows
+              ? () => setState(() => _expanded = !_expanded)
+              : null,
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topLeft,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.text,
+                  maxLines: _expanded ? null : 3,
+                  overflow:
+                      _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+                  style: style,
+                ),
+                if (overflows) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _expanded ? 'Show less' : 'Read more',
+                    style: TextStyle(
+                      color: widget.accent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

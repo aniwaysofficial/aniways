@@ -200,49 +200,159 @@ class CenterTransportBar extends StatelessWidget {
 }
 
 /// Floating action button to quickly skip opening/ending sequences.
-class SkipButton extends StatelessWidget {
+class SkipButton extends StatefulWidget {
   const SkipButton({
     super.key,
     required this.label,
     required this.accent,
     required this.onTap,
+    this.autoSkip = false,
+    this.autoSkipDuration = const Duration(milliseconds: 2500),
+    this.onAutoSkipComplete,
+    this.onDismiss,
   });
 
   final String label;
   final Color accent;
   final VoidCallback onTap;
+  final bool autoSkip;
+  final Duration autoSkipDuration;
+  final VoidCallback? onAutoSkipComplete;
+  final VoidCallback? onDismiss;
+
+  @override
+  State<SkipButton> createState() => _SkipButtonState();
+}
+
+class _SkipButtonState extends State<SkipButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _progressCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _progressCtrl = AnimationController(
+      vsync: this,
+      duration: widget.autoSkipDuration,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          widget.onAutoSkipComplete?.call();
+        }
+      });
+    if (widget.autoSkip) {
+      _progressCtrl.forward();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SkipButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.autoSkip != oldWidget.autoSkip) {
+      if (widget.autoSkip) {
+        _progressCtrl.forward(from: 0.0);
+      } else {
+        _progressCtrl.reset();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _progressCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final pill = Material(
       color: Colors.black.withValues(alpha: 0.85),
       borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: accent, width: 1.4),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.fast_forward_rounded, color: accent, size: 16),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
+        child: Stack(
+          alignment: Alignment.centerLeft,
+          children: [
+            if (widget.autoSkip)
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _progressCtrl,
+                  builder: (context, _) => FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: _progressCtrl.value,
+                    child: ColoredBox(
+                      color: widget.accent.withValues(alpha: 0.35),
+                    ),
+                  ),
                 ),
               ),
-            ],
-          ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: widget.accent, width: 1.4),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.fast_forward_rounded,
+                    color: widget.accent,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
+    );
+
+    if (!widget.autoSkip || widget.onDismiss == null) {
+      return pill;
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: Colors.black.withValues(alpha: 0.85),
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onDismiss,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.28),
+                  width: 1.2,
+                ),
+              ),
+              child: Icon(
+                Icons.close_rounded,
+                color: Colors.white.withValues(alpha: 0.85),
+                size: 16,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        pill,
+      ],
     );
   }
 }

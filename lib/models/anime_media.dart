@@ -20,6 +20,7 @@ class AnimeMedia {
     this.startDate,
     this.nextAiring,
     this.isAdult = false,
+    this.countryOfOrigin,
   });
 
   final int id;
@@ -43,6 +44,7 @@ class AnimeMedia {
   final AnimeDate? startDate;
   final NextAiring? nextAiring;
   final bool isAdult;
+  final String? countryOfOrigin;
 
   factory AnimeMedia.fromJson(Map<String, dynamic> json) {
     final title = (json['title'] as Map?) ?? const {};
@@ -72,6 +74,7 @@ class AnimeMedia {
       startDate: AnimeDate.fromJson(json['startDate']),
       nextAiring: NextAiring.fromJson(json['nextAiringEpisode']),
       isAdult: (json['isAdult'] as bool?) ?? false,
+      countryOfOrigin: json['countryOfOrigin'] as String?,
     );
   }
 
@@ -97,6 +100,7 @@ class AnimeMedia {
       if (averageScore != null) 'averageScore': averageScore,
       if (popularity != null) 'popularity': popularity,
       'genres': genres,
+      if (countryOfOrigin != null) 'countryOfOrigin': countryOfOrigin,
       if (startDate != null)
         'startDate': {
           if (startDate!.year != null) 'year': startDate!.year,

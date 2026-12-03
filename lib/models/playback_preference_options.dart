@@ -72,6 +72,46 @@ class PlaybackLanguage {
   }
 }
 
+/// Single source of truth for preferred dub / multi-audio stream languages.
+class DubLanguage {
+  final String value;
+  final String label;
+  final String description;
+
+  const DubLanguage({
+    required this.value,
+    required this.label,
+    required this.description,
+  });
+
+  static const List<DubLanguage> all = [
+    DubLanguage(
+      value: 'default',
+      label: 'Stream Default',
+      description: 'Use the provider default track',
+    ),
+    DubLanguage(value: 'english', label: 'English', description: 'Prefer English audio'),
+    DubLanguage(value: 'hindi', label: 'Hindi', description: 'Prefer Hindi audio'),
+    DubLanguage(value: 'tamil', label: 'Tamil', description: 'Prefer Tamil audio'),
+    DubLanguage(value: 'telugu', label: 'Telugu', description: 'Prefer Telugu audio'),
+    DubLanguage(value: 'malayalam', label: 'Malayalam', description: 'Prefer Malayalam audio'),
+    DubLanguage(value: 'kannada', label: 'Kannada', description: 'Prefer Kannada audio'),
+    DubLanguage(value: 'bengali', label: 'Bengali', description: 'Prefer Bengali audio'),
+    DubLanguage(value: 'spanish', label: 'Spanish', description: 'Prefer Spanish audio'),
+    DubLanguage(value: 'french', label: 'French', description: 'Prefer French audio'),
+    DubLanguage(value: 'german', label: 'German', description: 'Prefer German audio'),
+    DubLanguage(value: 'portuguese', label: 'Portuguese', description: 'Prefer Portuguese audio'),
+    DubLanguage(value: 'japanese', label: 'Japanese', description: 'Prefer Japanese audio'),
+  ];
+
+  static String format(String value) {
+    for (final d in all) {
+      if (d.value == value) return d.label;
+    }
+    return value;
+  }
+}
+
 /// Single source of truth for streaming resolution & quality preferences.
 class PlaybackQuality {
   final String value;

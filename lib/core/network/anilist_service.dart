@@ -53,6 +53,7 @@ fragment MediaCard on Media {
   popularity
   genres
   isAdult
+  countryOfOrigin
 }
 ''';
 
@@ -167,6 +168,7 @@ query ($id: Int) {
     duration
     season
     seasonYear
+    countryOfOrigin
     startDate { year month day }
     endDate { year month day }
     averageScore

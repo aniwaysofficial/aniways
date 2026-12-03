@@ -24,7 +24,7 @@ Future<void> showContextualAnimePreview(
   HapticFeedback.mediumImpact();
   final effectiveTag = heroTag ?? 'anime-poster-${anime.id}';
 
-  await Navigator.of(context, rootNavigator: true).push<void>(
+  await Navigator.of(context, rootNavigator: false).push<void>(
     PageRouteBuilder<void>(
       opaque: false,
       barrierDismissible: true,
